@@ -111,7 +111,7 @@ let U, SJ=null;
 
 const eur=n=>(Math.round(n*100)/100).toLocaleString('fr-FR',{maximumFractionDigits:2})+' €';
 const actL={tandem:'Tandem-flex',cimgo:'CIMGO'};
-function sjCout(s,a,e){ const ce=s.cout_enfant==null?+s.cout_personne:+s.cout_enfant; return (1+a)*(+s.cout_personne)+e*ce; }
+function sjCout(s,a,e){ const ce=s.cout_enfant==null?+s.cout_personne:+s.cout_enfant; return a*(+s.cout_personne)+e*ce; } // usager exonéré
 function sejoursHtml(){
   if(!SJ||!SJ.sejours||!SJ.sejours.length) return '';
   let h='<div class="card"><div class="card-header">🏔 Séjours à la montagne</div>';
@@ -119,7 +119,7 @@ function sejoursHtml(){
     const d=s.demande, acts=(s.activites||[]).map(a=>actL[a]).filter(Boolean).join(' + ');
     h+=`<div style="padding:16px 18px;border-bottom:1px solid var(--gray-m)"><b style="font-size:16px">${esc(s.nom)}</b>
     <small style="display:block;color:var(--gray);font-weight:600;margin:2px 0 8px">Du ${fmt(s.date_debut)} au ${fmt(s.date_fin)}${s.lieu?' · '+esc(s.lieu):''}${acts?' · '+acts:''}</small>
-    <div style="font-size:13px;font-weight:700;margin-bottom:10px">💶 ${eur(+s.cout_personne)} par personne${s.cout_enfant!=null&&+s.cout_enfant!==+s.cout_personne?' (enfant : '+eur(+s.cout_enfant)+')':''} · hébergement adapté sur place.<br>Vous pouvez venir en famille. Au moins une personne doit vous accompagner pour les gestes du quotidien.</div>`;
+    <div style="font-size:13px;font-weight:700;margin-bottom:10px">💶 ${eur(+s.cout_personne)} par adulte accompagnant${s.cout_enfant!=null&&+s.cout_enfant!==+s.cout_personne?' · '+eur(+s.cout_enfant)+' par enfant':''} · <b>gratuit pour l’usager</b> · hébergement adapté sur place.<br>Vous pouvez venir en famille. Au moins une personne doit vous accompagner pour les gestes du quotidien.</div>`;
     if(d&&d.statut==='retenu') h+=`<div class="msg ok">🎉 Vous êtes invité(e) ! ${1+d.nb_adultes+d.nb_enfants} personne(s) · coût total : <b>${eur(sjCout(s,d.nb_adultes,d.nb_enfants))}</b></div>
       <div style="display:flex;gap:8px"><button class="btn" onclick="sjConf('${s.id}',true)">✔ Je confirme</button><button class="btn" style="background:var(--gray)" onclick="sjConf('${s.id}',false)">✘ Je ne peux pas</button></div>`;
     else if(d&&d.statut==='confirme') h+=`<div class="msg ok">✅ Participation confirmée (${1+d.nb_adultes+d.nb_enfants} personne(s), ${eur(sjCout(s,d.nb_adultes,d.nb_enfants))}). À bientôt !</div><button class="btn" style="background:var(--gray);font-size:13px" onclick="sjConf('${s.id}',false)">Finalement, je ne peux pas venir</button>`;

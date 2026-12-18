@@ -499,8 +499,8 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
       </div>
       <div class="fsec"><div class="fsec-t">Coût & places</div>
         <div class="fg">
-          <div class="f"><label>Coût par personne (€)</label><input type="number" id="sj-cout" min="0" step="0.5"></div>
-          <div class="f"><label>Coût enfant (€) — vide = même tarif</label><input type="number" id="sj-cout-enf" min="0" step="0.5"></div>
+          <div class="f"><label>Coût par adulte accompagnant (€) — usager exonéré</label><input type="number" id="sj-cout" min="0" step="0.5"></div>
+          <div class="f"><label>Coût par enfant (€) — vide = même tarif</label><input type="number" id="sj-cout-enf" min="0" step="0.5"></div>
           <div class="f"><label>Places d'hébergement (personnes)</label><input type="number" id="sj-cap" min="0"></div>
         </div>
       </div>
@@ -1627,7 +1627,7 @@ const SEJ_STATUT={sondage:'📝 Sondage ouvert',selection:'🧮 Sélection & inv
 const DEM_STATUT={interesse:'Intéressé',retenu:'Retenu (invité)',non_retenu:'Non retenu',confirme:'Confirmé',decline:'A décliné'};
 const nbPers=d=>1+(d.nb_adultes||0)+(d.nb_enfants||0);
 const coutEnf=sj=>sj.cout_enfant==null?Number(sj.cout_personne):Number(sj.cout_enfant);
-const coutDem=(sj,d)=>(1+(d.nb_adultes||0))*Number(sj.cout_personne)+(d.nb_enfants||0)*coutEnf(sj);
+const coutDem=(sj,d)=>(d.nb_adultes||0)*Number(sj.cout_personne)+(d.nb_enfants||0)*coutEnf(sj); // l'usager est exonéré
 const eur=n=>(Math.round(n*100)/100).toLocaleString('fr-FR',{maximumFractionDigits:2})+' €';
 function sjStats(sj){
   const dem=db.sejDem.filter(x=>x.sejour_id===sj.id);
@@ -1643,7 +1643,7 @@ function renderSejours(){
       <div class="sortie-date">🏔 ${s(sj.nom)}</div>
       <div class="sortie-meta"><span class="badge badge-orange">${SEJ_STATUT[sj.statut]}</span></div>
       <div style="font-size:13px;font-weight:700;margin-top:6px">${fmtDate(sj.date_debut)} → ${fmtDate(sj.date_fin)}${sj.lieu?' · '+s(sj.lieu):''}</div>
-      <div style="font-size:12px;color:var(--gray);font-weight:700;margin-top:6px">${st.interesses} demande(s) · ${st.persInt} pers. · retenus : ${st.persRet}${sj.capacite_places?' / '+sj.capacite_places+' places':''} · ${eur(sj.cout_personne)}/pers.</div></div>`;}).join('');
+      <div style="font-size:12px;color:var(--gray);font-weight:700;margin-top:6px">${st.interesses} demande(s) · ${st.persInt} pers. · retenus : ${st.persRet}${sj.capacite_places?' / '+sj.capacite_places+' places':''} · ${eur(sj.cout_personne)}/adulte accomp.</div></div>`;}).join('');
 }
 function openSejourForm(id=null){
   const r=id?db.sejours.find(x=>x.id===id):null;
@@ -1688,7 +1688,7 @@ function renderSejourDetail(){
       <td><select onchange="setDemStatut('${x.id}',this.value)" style="font-size:12px;padding:4px;border:2px solid var(--gray-m);border-radius:6px;font-family:inherit;font-weight:700">${Object.entries(DEM_STATUT).map(([k,l])=>`<option value="${k}" ${x.statut===k?'selected':''}>${l}</option>`).join('')}</select></td></tr>`;}).join('');
   q('sj-body').innerHTML=`
     <div class="fsec"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-      <div style="font-weight:700;font-size:13px">${fmtDateLong(sj.date_debut)} → ${fmtDateLong(sj.date_fin)}${sj.lieu?'<br>📍 '+s(sj.lieu):''}<br>${(sj.activites||[]).map(a=>ACT_LABEL[a]).join(' · ')||'—'} · <b>${eur(sj.cout_personne)}</b>/pers.${sj.cout_enfant!=null?' (enfant '+eur(sj.cout_enfant)+')':''}</div>
+      <div style="font-weight:700;font-size:13px">${fmtDateLong(sj.date_debut)} → ${fmtDateLong(sj.date_fin)}${sj.lieu?'<br>📍 '+s(sj.lieu):''}<br>${(sj.activites||[]).map(a=>ACT_LABEL[a]).join(' · ')||'—'} · <b>${eur(sj.cout_personne)}</b>/adulte accompagnant${sj.cout_enfant!=null?' · '+eur(sj.cout_enfant)+'/enfant':''} · usager exonéré</div>
       <div><label style="font-size:11px;font-weight:900;color:var(--gray);text-transform:uppercase">Étape</label><br>
       <select onchange="setSejourStatut(this.value)" style="font-size:13px;padding:8px;border:2px solid var(--gray-m);border-radius:8px;font-family:inherit;font-weight:700">${Object.entries(SEJ_STATUT).map(([k,l])=>`<option value="${k}" ${sj.statut===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
       ${sj.notes?'<p style="font-size:12px;color:var(--gray);margin-top:8px">'+s(sj.notes)+'</p>':''}
@@ -1739,7 +1739,7 @@ function sjMsg(sj,r){
   const dl=window._sjDl, link=sjBase()+'?t=b&id='+r.id+(sjMsgTab==='sondage'&&dl?'&deadline='+dl:'');
   const hello='Bonjour'+(r.prenom?' '+r.prenom:'')+',';
   const per=`${fmtDate(sj.date_debut)} → ${fmtDate(sj.date_fin)}${sj.lieu?' · '+sj.lieu:''}`;
-  const cout=`${eur(sj.cout_personne)} par personne${sj.cout_enfant!=null?' ('+eur(sj.cout_enfant)+' par enfant)':''}`;
+  const cout=`${eur(sj.cout_personne)} par adulte accompagnant${sj.cout_enfant!=null?', '+eur(sj.cout_enfant)+' par enfant':''} (gratuit pour l'usager)`;
   const acts=(sj.activites||[]).map(a=>a==='tandem'?'Tandem-flex':'CIMGO').join(' et ');
   let t;
   if(sjMsgTab==='sondage') t=`${hello}\n\nTHEO2 organise un séjour à la montagne : *${sj.nom}*\n📅 ${per}\n${acts?'🚴 '+acts+' + ':''}hébergement adapté sur place.\n💶 ${cout}\n\nVous pouvez venir en famille : il faut simplement qu'au moins une personne vous accompagne pour les gestes du quotidien.\n\nÇa vous intéresse ? Répondez (sans engagement) en indiquant qui vous accompagnerait :\n👉 ${link}${dl?'\nAvant le '+fmtDate(dl)+'.':''}\n\nMerci 🧡`;
