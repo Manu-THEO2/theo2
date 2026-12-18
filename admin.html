@@ -219,6 +219,17 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .sj-table td{padding:7px 8px;border-bottom:1px solid var(--gray-m);vertical-align:top;font-weight:600}
 .sj-bar{height:12px;border-radius:8px;background:var(--gray-l);overflow:hidden;margin:6px 0}.sj-bar>i{display:block;height:100%;background:var(--green)}.sj-bar.over>i{background:var(--red)}
 
+
+/* BILANS */
+.bil-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+.bil-kpi{background:var(--white);border-radius:14px;padding:14px 10px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.bil-kpi b{display:block;font-size:30px;font-weight:900;color:var(--orange);line-height:1.1}
+.bil-kpi span{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--gray)}
+table.bil{width:100%;border-collapse:collapse;font-size:13px;background:var(--white);border-radius:12px;overflow:hidden}
+table.bil th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--gray);padding:8px 8px;border-bottom:2px solid var(--gray-m);white-space:nowrap}
+table.bil td{padding:7px 8px;border-bottom:1px solid var(--gray-l)}
+table.bil td.n,table.bil th.n{text-align:center}
+.bil-h{font-size:15px;font-weight:900;margin:16px 2px 8px}
 /* RECAP TABLEAU */
 .view-toggle{display:inline-flex;gap:0;border:2px solid var(--gray-m);border-radius:20px;overflow:hidden}
 .view-toggle button{padding:6px 14px;font-size:12px;font-weight:800;border:none;background:var(--white);color:var(--gray);cursor:pointer;font-family:inherit}
@@ -239,7 +250,8 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
   body{background:#fff}
   nav,.topbar,.fbar,#sorties-grid,.toast,.recap-note,.ov{display:none!important}
   .panel{display:none!important}
-  #panel-sorties{display:block!important}
+  .panel.active{display:block!important}
+  .bil-kpi,table.bil{box-shadow:none;border:1px solid #ccc}
   .print-only{display:block!important;margin:0 0 8px}
   .print-only h1{font-size:18px;margin:0}
   .print-only p{font-size:11px;margin:2px 0;color:#555}
@@ -289,6 +301,7 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
     <button class="ntab" onclick="switchPanel('contacts',this)">👥 Contacts</button>
     <button class="ntab" onclick="switchPanel('sejours',this)">🏔 Séjours</button>
     <button class="ntab" onclick="switchPanel('diffusion',this)">📣 Diffusion</button>
+    <button class="ntab" onclick="switchPanel('bilans',this)">📈 Bilans</button>
   </div>
   <div class="nav-user">
     <span id="nav-email" style="display:none"></span>
@@ -402,6 +415,19 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
 </div>
 
 <!-- DIFFUSION -->
+<div class="panel" id="panel-bilans">
+  <div class="topbar">
+    <h2>Bilans <span>d'activité</span></h2>
+    <div class="topbar-r">
+      <select id="bil-saison" onchange="renderBilans()" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:700"></select>
+      <button class="btn" onclick="exportBilan()">⬇ Excel (CSV)</button>
+      <button class="btn" onclick="window.print()">🖨 Imprimer</button>
+    </div>
+  </div>
+  <div class="print-only"><h1>THEO2 — Bilan d'activité</h1><p id="bil-print-sub"></p></div>
+  <div id="bil-body"><div class="loader"><div class="spinner"></div>Chargement...</div></div>
+</div>
+
 <div class="panel" id="panel-diffusion">
   <div class="topbar"><h2>Diffusion <span>messages</span></h2></div>
   <div class="section-card accent">
@@ -878,6 +904,74 @@ async function doLogout() {
 
 q('login-password').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
 
+// ── BILANS ──
+let bilanRows=[], bilanSummary=null;
+const localIso=()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+async function renderBilans(){
+  const sel=q('bil-saison'); const cur=sel.value;
+  sel.innerHTML='<option value="">Toutes les saisons</option>'+db.saisons.map(x=>`<option value="${x.id}">${escH(x.nom)}</option>`).join('');
+  sel.value=db.saisons.some(x=>x.id===cur)?cur:'';
+  const sid=sel.value, sa=db.saisons.find(x=>x.id===sid), today=localIso();
+  const list=db.sorties.filter(x=>!sid||x.saison_id===sid);
+  const valid=list.filter(x=>x.statut==='validee'), annul=list.filter(x=>x.statut==='annulee');
+  const ids=valid.map(x=>x.id); let dp=[], ins=[];
+  if(ids.length){
+    const [a,b]=await Promise.all([sb.from('disponibilites').select('sortie_id,accompagnant_id,reponse,disponible').in('sortie_id',ids), sb.from('inscriptions').select('sortie_id,type_usager,nb_participants').in('sortie_id',ids)]);
+    dp=a.data||[]; ins=b.data||[];
+  }
+  bilanRows=valid.map(x=>{
+    const oui=dp.filter(d=>d.sortie_id===x.id&&(d.reponse==='oui'||d.disponible));
+    const iu=ins.filter(i=>i.sortie_id===x.id);
+    return {x, faite:x.date_sortie<=today, accIds:oui.map(d=>d.accompagnant_id), nbAcc:oui.length,
+      usagers:iu.reduce((t,i)=>t+(i.nb_participants||1),0), benef:iu.filter(i=>i.type_usager==='beneficiaire').length};
+  }).sort((a,b)=>a.x.date_sortie.localeCompare(b.x.date_sortie));
+  const faites=bilanRows.filter(r=>r.faite), avenir=bilanRows.filter(r=>!r.faite);
+  const accSet=new Set(faites.flatMap(r=>r.accIds));
+  const totUs=faites.reduce((t,r)=>t+r.usagers,0), mob=faites.reduce((t,r)=>t+r.nbAcc,0);
+  // par activité
+  const act={}; faites.forEach(r=>{ const k=activiteOf(r.x); (act[k]=act[k]||{n:0,us:0,mob:0}); act[k].n++; act[k].us+=r.usagers; act[k].mob+=r.nbAcc; });
+  // top accompagnants
+  const cnt={}; faites.forEach(r=>r.accIds.forEach(id=>cnt[id]=(cnt[id]||0)+1));
+  const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,n])=>{ const a=db.accompagnants.find(y=>y.id===id); return {nom:a?((a.prenom||'')+' '+(a.nom||'')).trim():'?',n}; });
+  // séjours
+  const inP=sj=>!sa||(sj.date_debut>=sa.date_debut&&sj.date_debut<=sa.date_fin);
+  if(!db.sejours) await loadSejours();
+  const sjs=(db.sejours||[]).filter(sj=>sj.statut==='confirme'&&inP(sj));
+  const sjDem=(db.sejDem||[]).filter(d=>d.statut==='confirme'&&sjs.some(sj=>sj.id===d.sejour_id));
+  const sjPers=sjDem.reduce((t,d)=>t+nbPers(d),0);
+  bilanSummary={saison:sa?sa.nom:'Toutes les saisons',faites:faites.length,avenir:avenir.length,annul:annul.length,usagers:totUs,acc:accSet.size,mob,sejours:sjs.length,sjUsagers:sjDem.length,sjPers};
+  const ACTL={tandem:'❄️ Tandem-flex',cimgo:'☀️ CIMGO',autre:'🎯 Autre'};
+  const tr=bilanRows.map(r=>`<tr><td>${fmtDate(r.x.date_sortie)}</td><td>${escH(r.x.label)}</td><td>${escH(r.x.lieu)}</td><td>${escH(respName(r.x))}</td><td class="n">${r.nbAcc}</td><td class="n">${r.usagers}</td><td>${r.faite?'Réalisée':'À venir'}</td></tr>`).join('');
+  q('bil-print-sub').textContent=bilanSummary.saison+(sa?' ('+fmtDate(sa.date_debut)+' → '+fmtDate(sa.date_fin)+')':'')+' — édité le '+new Date().toLocaleDateString('fr-FR');
+  q('bil-body').innerHTML=`
+    <div class="bil-kpis">
+      <div class="bil-kpi"><b>${faites.length}</b><span>Sorties réalisées</span></div>
+      <div class="bil-kpi"><b>${totUs}</b><span>Usagers accueillis</span></div>
+      <div class="bil-kpi"><b>${accSet.size}</b><span>Accompagnants mobilisés</span></div>
+      <div class="bil-kpi"><b>${mob}</b><span>Présences d'accompagnants</span></div>
+      <div class="bil-kpi"><b>${sjs.length}</b><span>Séjours confirmés</span></div>
+      <div class="bil-kpi"><b>${sjPers}</b><span>Personnes en séjour</span></div>
+    </div>
+    <p class="recap-note" style="margin:0 2px 8px">Comptage fondé sur les sorties <b>validées</b> dont la date est passée, les inscriptions et les réponses « oui » enregistrées dans l'outil : ce n'est pas la présence réelle le jour J. ${avenir.length?avenir.length+' sortie(s) validée(s) à venir non comptée(s). ':''}${annul.length?annul.length+' sortie(s) annulée(s).':''}</p>
+    <div class="bil-h">Détail des sorties validées</div>
+    ${bilanRows.length?`<div style="overflow-x:auto"><table class="bil"><thead><tr><th>Date</th><th>Intitulé</th><th>Lieu</th><th>Responsable</th><th class="n">Accomp. (oui)</th><th class="n">Usagers inscrits</th><th>État</th></tr></thead><tbody>${tr}</tbody></table></div>`:'<p style="font-size:13px;color:var(--gray)">Aucune sortie validée sur cette période.</p>'}
+    ${Object.keys(act).length?`<div class="bil-h">Par activité</div><table class="bil"><thead><tr><th>Activité</th><th class="n">Sorties</th><th class="n">Usagers</th><th class="n">Présences accomp.</th></tr></thead><tbody>${Object.entries(act).map(([k,v])=>`<tr><td>${ACTL[k]||k}</td><td class="n">${v.n}</td><td class="n">${v.us}</td><td class="n">${v.mob}</td></tr>`).join('')}</tbody></table>`:''}
+    ${top.length?`<div class="bil-h">Accompagnants les plus mobilisés</div><table class="bil"><thead><tr><th>Accompagnant</th><th class="n">Sorties</th></tr></thead><tbody>${top.map(t=>`<tr><td>${escH(t.nom)}</td><td class="n">${t.n}</td></tr>`).join('')}</tbody></table>`:''}
+    <div class="bil-h">Séjours à la montagne</div>
+    <p style="font-size:13px;font-weight:600">${sjs.length?sjs.map(sj=>escH(sj.nom)+' ('+fmtDate(sj.date_debut)+')').join(' · ')+` — ${sjDem.length} usager(s) et ${sjPers} personne(s) au total (usagers + accompagnants + enfants confirmés).`:'Aucun séjour confirmé sur cette période.'}</p>`;
+}
+function exportBilan(){
+  if(!bilanRows.length){ toast('Rien à exporter'); return; }
+  const cell=v=>{ let t=String(v==null?'':v).replace(/\r?\n/g,' ').trim(); if(/^[=+\-@]/.test(t)) t="'"+t; return '"'+t.replace(/"/g,'""')+'"'; };
+  const fd=d=>{ const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||''); return m?m[3]+'/'+m[2]+'/'+m[1]:(d||''); };
+  const head=['Date','Intitulé','Activité','Saison','Lieu','Responsable','Accompagnants (oui)','Usagers inscrits','dont bénéficiaires','État'];
+  const rows=bilanRows.map(r=>{ const sa=db.saisons.find(z=>z.id===r.x.saison_id); return [fd(r.x.date_sortie),r.x.label||'',activiteOf(r.x),sa?sa.nom:'',r.x.lieu||'',respName(r.x),r.nbAcc,r.usagers,r.benef,r.faite?'Réalisée':'À venir']; });
+  const csv='\uFEFF'+[head,...rows].map(r=>r.map(cell).join(';')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a'); a.href=url; a.download='THEO2-bilan-'+localIso()+'.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast('⬇ Export de '+rows.length+' sortie'+(rows.length>1?'s':''));
+}
+
 // ── SAUVEGARDE ──
 const BACKUP_TABLES=['accompagnants','beneficiaires','institutions','institution_participants','associations','saisons','sorties','disponibilites','inscriptions','historique_sorties','sejours','sejour_demandes'];
 async function buildBackup(){
@@ -985,6 +1079,7 @@ function switchPanel(name, el) {
   q('panel-'+name).classList.add('active');
   if(name==='diffusion') { renderDiffAccList(); generateMsg(); }
   if(name==='sejours') renderSejours();
+  if(name==='bilans') renderBilans();
 }
 
 function switchContacts(name, el) {
