@@ -323,6 +323,7 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
     <div class="topbar-r">
       <div class="chips" id="sorties-chips"></div>
       <div class="view-toggle"><button id="vt-cartes" class="active" onclick="setSortiesView('cartes')">▦ Cartes</button><button id="vt-table" onclick="setSortiesView('table')">▤ Tableau</button></div>
+      <button class="btn" id="recap-csv-btn" style="display:none" onclick="exportRecap()">⬇ Excel (CSV)</button>
       <button class="btn" id="recap-print-btn" style="display:none" onclick="window.print()">🖨 Imprimer</button>
       <button class="add-btn" onclick="openSortieForm()">＋ Nouvelle sortie</button>
     </div>
@@ -1030,6 +1031,7 @@ function setSortiesView(v){
   q('sorties-grid').style.display = v==='cartes'?'':'none';
   q('sorties-table').style.display = v==='table'?'block':'none';
   q('recap-print-btn').style.display = v==='table'?'inline-flex':'none';
+  q('recap-csv-btn').style.display = v==='table'?'inline-flex':'none';
   renderSorties();
 }
 const RC_STATUT={proposee:'Proposée',validable:'✨ Validable',validee:'✅ Validée',annulee:'Annulée'};
@@ -1037,6 +1039,7 @@ function intituleOf(x){ return x.label==='Sortie CIMGO'||x.label==='Sortie Tande
 const escH = val => String(val==null?'':val).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 function renderRecap(list){
   const list2=[...list].sort((a,b)=>String(a.date_sortie).localeCompare(String(b.date_sortie)));
+  recapList=list2;
   const saisonOpts=cur=>'<option value="">—</option>'+db.saisons.map(sa=>`<option value="${sa.id}"${sa.id===cur?' selected':''}>${escH(sa.nom)}</option>`).join('');
   const intOpts=cur=>['Sortie CIMGO','Sortie Tandem-Flex'].map(o=>`<option value="${o}"${cur===o?' selected':''}>${o}</option>`).join('')+`<option value="autre"${cur==='autre'?' selected':''}>Autre (à préciser)</option>`;
   const com=db.accompagnants.filter(a=>(a.aptitudes||[]).includes('comite')), oth=db.accompagnants.filter(a=>!(a.aptitudes||[]).includes('comite'));
@@ -1062,6 +1065,20 @@ function renderRecap(list){
   rcAutoAll();
   const f={tous:'Toutes les sorties',proposee:'Sorties proposées',validable:'Sorties validables',validee:'Sorties validées'}[filterSorties]||'';
   q('recap-print-sub').textContent = f+' — '+list2.length+' sortie'+(list2.length>1?'s':'')+' — imprimé le '+new Date().toLocaleDateString('fr-FR');
+}
+let recapList=[];
+function exportRecap(){
+  if(!recapList.length){ toast('Aucune sortie à exporter'); return; }
+  const cell=v=>{ let t=String(v==null?'':v).replace(/\r?\n/g,' ').trim(); if(/^[=+\-@]/.test(t)) t="'"+t; return '"'+t.replace(/"/g,'""')+'"'; };
+  const fd=d=>{ const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||''); return m?m[3]+'/'+m[2]+'/'+m[1]:(d||''); };
+  const head=['Date','Intitulé','Saison','Lieu','Heure RDV','Responsable','Statut','Notes'];
+  const rows=recapList.map(x=>{ const sa=db.saisons.find(z=>z.id===x.saison_id);
+    return [fd(x.date_sortie),x.label||'',sa?sa.nom:'',x.lieu||'',x.heure_rdv||'',respName(x),(RC_STATUT[x.statut]||x.statut||'').replace(/^[^A-Za-zÀ-ÿ]+/,''),x.notes||'']; });
+  const csv='\uFEFF'+[head,...rows].map(r=>r.map(cell).join(';')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a'); a.href=url; a.download='THEO2-sorties-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast('⬇ Export de '+rows.length+' sortie'+(rows.length>1?'s':''));
 }
 function rcAuto(t){ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; }
 function rcAutoAll(){ document.querySelectorAll('table.recap textarea').forEach(rcAuto); }
