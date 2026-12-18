@@ -409,12 +409,31 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
     <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
       <button class="canal-btn active" onclick="setMsgType('dispo',this)">📋 Demande dispos accompagnants</button>
       <button class="canal-btn" onclick="setMsgType('confirm',this)">🎉 Dates retenues usagers</button>
+      <button class="canal-btn" onclick="setMsgType('suivi',this)">📊 Suivi & rappels</button>
       <button class="canal-btn" onclick="setMsgType('annul',this)" style="border-color:var(--red);color:var(--red)">🚨 Annulation urgente</button>
     </div>
     <div id="diff-dispo-opts">
       <div class="fg" style="margin-bottom:12px">
         <div class="f"><label>Délai de réponse</label><input type="date" id="diff-deadline" oninput="generateMsg()"></div>
         <div class="f"><label>Contact retour</label><input type="text" id="diff-contact" placeholder="Manu — 06 XX XX XX XX" oninput="generateMsg()"></div>
+      </div>
+    </div>
+    <div id="diff-suivi-opts" style="display:none">
+      <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="fbtn active" id="sv-m-relance" onclick="setSuiviMode('relance')">🔔 Relancer les non-répondants</button>
+        <button class="fbtn" id="sv-m-rappel" onclick="setSuiviMode('rappel')">⏰ Rappel avant la sortie</button>
+      </div>
+      <div id="sv-opts-relance" class="fg" style="margin-bottom:8px">
+        <div class="f"><label>Réponse avant le (facultatif)</label><input type="date" id="sv-deadline" oninput="generateMsg()"></div>
+      </div>
+      <div id="sv-opts-rappel" style="display:none">
+        <div class="fg" style="margin-bottom:8px">
+          <div class="f"><label>Sortie</label><select id="sv-sortie" onchange="onSvSortie()" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:600"><option value="">— choisir —</option></select></div>
+          <div class="f"><label>Lieu de RDV</label><input type="text" id="sv-lieu" oninput="generateMsg()"></div>
+          <div class="f"><label>Heure de RDV</label><input type="text" id="sv-heure" placeholder="9h00" oninput="generateMsg()"></div>
+          <div class="f"><label>Contact</label><input type="text" id="sv-contact" placeholder="Manu — 06 XX XX XX XX" oninput="generateMsg()"></div>
+          <div class="f" style="grid-column:1/-1"><label>Consignes (facultatif)</label><input type="text" id="sv-consignes" placeholder="Vêtements chauds, pique-nique, pièce d'identité…" oninput="generateMsg()"></div>
+        </div>
       </div>
     </div>
     <div id="diff-annul-opts" style="display:none">
@@ -472,6 +491,13 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
     <p style="font-size:12px;color:var(--gray);font-weight:600;margin-bottom:10px">Chaque bénéficiaire ou institution a son lien d'inscription. Le message reprend les sorties « validable » / « validée », le canal et la date limite choisis plus haut.</p>
     <input id="diff-usr-q" placeholder="🔍 Rechercher un nom…" oninput="renderDiffUsrList()" style="width:100%;padding:10px;border:2px solid var(--gray-m);border-radius:8px;font:inherit;margin-bottom:10px">
     <div id="diff-usr-list"></div>
+  </div>
+  <div class="section-card" id="diff-suivi-card" style="display:none">
+    <div class="section-title" id="sv-title">Suivi des réponses</div>
+    <div id="sv-stats"></div>
+    <p id="sv-info" style="font-size:12px;color:var(--gray);font-weight:600;margin:10px 0"></p>
+    <div id="sv-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div id="sv-list"></div>
   </div>
   <div class="section-card" id="diff-annul-card" style="display:none;border-color:var(--red)">
     <div class="section-title" style="color:var(--red)">🚨 Destinataires de l'annulation</div>
@@ -1738,7 +1764,9 @@ function setMsgType(type,el) {
   q('diff-dispo-opts').style.display=type==='dispo'?'block':'none';
   q('diff-confirm-opts').style.display=type==='confirm'?'block':'none';
   q('diff-annul-opts').style.display=type==='annul'?'block':'none';
+  q('diff-suivi-opts').style.display=type==='suivi'?'block':'none';
   if(type==='annul') refreshAnnulSelect();
+  if(type==='suivi') initSuivi();
   generateMsg();
 }
 
@@ -2003,6 +2031,127 @@ function sjOpen(i,how){ const r=window._sjR[i], sj=sjCur();
 function sjBcc(){ const m=window._sjR.map(r=>r.mail).filter(Boolean), sj=sjCur();
   window.open('mailto:?bcc='+encodeURIComponent(m.join(','))+'&subject='+encodeURIComponent(sjSubj())+'&body='+encodeURIComponent(sjMsg(sj,{...window._sjR[0],prenom:'',id:window._sjR[0].id}))); }
 
+// ── SUIVI DES RÉPONSES & RAPPELS ──
+let svMode='relance', svData=null, svRelance=[], svRappel=[];
+const svOpen=()=>db.sorties.filter(x=>x.statut==='proposee'||x.statut==='validable').sort((a,b)=>a.date_sortie.localeCompare(b.date_sortie));
+function setSuiviMode(m){
+  svMode=m;
+  q('sv-m-relance').classList.toggle('active',m==='relance'); q('sv-m-rappel').classList.toggle('active',m==='rappel');
+  q('sv-opts-relance').style.display=m==='relance'?'':'none'; q('sv-opts-rappel').style.display=m==='rappel'?'block':'none';
+  if(m==='rappel') refreshSvSortie();
+  generateMsg();
+}
+async function initSuivi(){
+  q('sv-opts-relance').style.display=svMode==='relance'?'':'none'; q('sv-opts-rappel').style.display=svMode==='rappel'?'block':'none';
+  if(svMode==='rappel') refreshSvSortie();
+  await loadSuiviData(); generateMsg();
+}
+async function loadSuiviData(){
+  const ids=svOpen().map(x=>x.id);
+  svData={dispos:[],insc:[]};
+  if(ids.length){
+    const [dp,ins]=await Promise.all([sb.from('disponibilites').select('sortie_id,accompagnant_id,reponse,disponible').in('sortie_id',ids), sb.from('inscriptions').select('sortie_id').in('sortie_id',ids)]);
+    svData.dispos=dp.data||[]; svData.insc=ins.data||[];
+  }
+  const act=db.accompagnants.filter(a=>a.actif!==false);
+  svRelance=act.map(a=>({a,missing:svOpen().filter(so=>!svData.dispos.some(d=>d.sortie_id===so.id&&d.accompagnant_id===a.id))})).filter(r=>r.missing.length);
+}
+function refreshSvSortie(){
+  const sel=q('sv-sortie'); const cur=sel.value;
+  const l=db.sorties.filter(x=>x.statut==='validee'||x.statut==='validable').sort((a,b)=>a.date_sortie.localeCompare(b.date_sortie));
+  sel.innerHTML='<option value="">— choisir —</option>'+l.map(x=>`<option value="${x.id}">${fmtDate(x.date_sortie)} — ${escH(x.label)} (${x.statut==='validee'?'validée':'validable'})</option>`).join('');
+  sel.value=cur;
+}
+async function onSvSortie(){
+  const so=db.sorties.find(x=>x.id===v('sv-sortie'));
+  set('sv-lieu',so?so.lieu||'':''); set('sv-heure',so?so.heure_rdv||'':''); set('sv-contact',so?respContact(so):'');
+  svRappel=[];
+  if(so){
+    const [dp,ins]=await Promise.all([sb.from('disponibilites').select('accompagnant_id,disponible,reponse').eq('sortie_id',so.id), sb.from('inscriptions').select('*').eq('sortie_id',so.id)]);
+    (dp.data||[]).filter(x=>x.disponible||x.reponse==='oui').forEach(x=>{ const a=db.accompagnants.find(y=>y.id===x.accompagnant_id); if(a) svRappel.push({k:'acc',nom:((a.prenom||'')+' '+(a.nom||'')).trim(),prenom:a.prenom||'',tel:a.tel||'',mail:a.mail||''}); });
+    (ins.data||[]).forEach(i=>{
+      if(i.beneficiaire_id){ const b=db.beneficiaires.find(y=>y.id===i.beneficiaire_id); if(b) svRappel.push({k:'usager',nom:((b.prenom||'')+' '+(b.nom||'')).trim(),prenom:b.prenom||'',tel:b.tel||b.resp_tel||'',mail:b.mail||b.resp_mail||''}); }
+      else if(i.institution_id){ const t=db.institutions.find(y=>y.id===i.institution_id); if(t) svRappel.push({k:'usager',nom:t.nom||'',prenom:'',tel:t.ref_tel||'',mail:t.ref_mail||'',inst:true}); }
+      else if(i.association_id){ const t=db.associations.find(y=>y.id===i.association_id); if(t) svRappel.push({k:'usager',nom:((t.prenom||'')+' '+(t.nom||'')).trim(),prenom:t.prenom||'',tel:t.tel||'',mail:t.mail||''}); }
+    });
+  }
+  generateMsg();
+}
+function svLink(accId){
+  const base=location.href.split('#')[0].split('?')[0].replace(/admin\.html$/,'dispo.html'); const dl=v('sv-deadline');
+  return base+'?id='+accId+(dl?'&deadline='+dl:'');
+}
+function relanceMsg(canal,prenom,missing,link){
+  const lines=missing.length?missing.map(d=>`  ☐ ${fmtDateLong(d.date_sortie)}${d.label?' — '+d.label:''}`).join('\n'):'  [tes dates sans réponse]';
+  const dl=v('sv-deadline')?'Réponse avant le '+fmtDate(v('sv-deadline'))+'.':'';
+  if(canal==='mail') return `Bonjour${prenom?' '+prenom:''},\n\nNous n'avons pas encore reçu ta réponse pour les sorties THEO2 suivantes :\n${lines}\n\nMerci d'indiquer tes disponibilités (oui / non / oui si nécessaire) via ton lien personnel :\n${link}\n${dl?'\n'+dl+'\n':''}\nMerci d'avance,\nL'équipe THEO2`;
+  return `Bonjour${prenom?' '+prenom:''} 👋\n\nPetit rappel : nous attendons encore ta réponse pour :\n${lines}\n\nUn clic suffit (✔ oui / ✘ non / 👍 oui si nécessaire) :\n👉 ${link}\n${dl?'\n⏳ '+dl+'\n':''}\nMerci ! 🧡`;
+}
+function svQuand(so){
+  const t=new Date(); t.setHours(0,0,0,0); const d=new Date(so.date_sortie+'T00:00:00'); const n=Math.round((d-t)/86400000);
+  return n===0?"aujourd'hui":n===1?'demain':n>1?'dans '+n+' jours':'';
+}
+function rappelMsg(canal,prenom){
+  const so=db.sorties.find(x=>x.id===v('sv-sortie'));
+  const lieu=v('sv-lieu'), heure=v('sv-heure'), cons=v('sv-consignes'), ct=v('sv-contact');
+  const quand=so?svQuand(so):'';
+  const nom=so?`la sortie THEO2${so.label?' ('+so.label+')':''}`:'la sortie THEO2 [choisir la sortie]';
+  const hello=prenom?`Bonjour ${prenom},`:'Bonjour,';
+  const date=so?fmtDateLong(so.date_sortie):'[date]';
+  if(canal==='mail') return `${hello}\n\nPetit rappel : ${nom} a lieu ${quand?quand+', ':''}le ${date}.\n\nRendez-vous : ${lieu||'[lieu]'}${heure?' à '+heure:''}${cons?'\nÀ prévoir : '+cons:''}${ct?'\nContact : '+ct:''}\n\nÀ très bientôt !\nL'équipe THEO2`;
+  return `⏰ *RAPPEL THEO2*\n\n${hello}\n${nom.charAt(0).toUpperCase()+nom.slice(1)} a lieu ${quand?'*'+quand+'*, ':''}le ${date}.\n\n📍 RDV : ${lieu||'[lieu]'}${heure?'\n🕘 Heure : '+heure:''}${cons?'\n🎒 À prévoir : '+cons:''}${ct?'\n📞 '+ct:''}\n\nÀ très bientôt ! 🧡`;
+}
+function renderSuivi(){
+  const card=q('diff-suivi-card'); if(!card) return;
+  card.style.display=currentMsgType==='suivi'?'block':'none';
+  if(currentMsgType!=='suivi') return;
+  const op=svOpen();
+  // tableau de suivi par sortie
+  const rows=op.map(so=>{
+    const dp=(svData?svData.dispos:[]).filter(d=>d.sortie_id===so.id);
+    const oui=dp.filter(d=>d.reponse==='oui').length, sn=dp.filter(d=>d.reponse==='si_necessaire').length, non=dp.filter(d=>d.reponse==='non').length;
+    const tot=db.accompagnants.filter(a=>a.actif!==false).length, sans=Math.max(0,tot-dp.length);
+    const us=(svData?svData.insc:[]).filter(i=>i.sortie_id===so.id).length;
+    return `<tr><td style="padding:5px 8px;font-weight:700">${fmtDate(so.date_sortie)} <small style="color:var(--gray)">${escH(so.label)}</small></td><td style="text-align:center">${oui}</td><td style="text-align:center">${sn}</td><td style="text-align:center">${non}</td><td style="text-align:center;font-weight:800;color:${sans?'var(--orange)':'var(--gray)'}">${sans}</td><td style="text-align:center">${us}</td></tr>`;
+  }).join('');
+  q('sv-stats').innerHTML=op.length?`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="font-size:11px;text-transform:uppercase;color:var(--gray);text-align:center"><th style="text-align:left;padding:5px 8px">Sortie (proposée / validable)</th><th>✔ Oui</th><th>👍 Si nécessaire</th><th>✘ Non</th><th>⏳ Sans réponse</th><th>🧡 Usagers inscrits</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p style="font-size:13px;color:var(--gray)">Aucune sortie proposée ou validable pour le moment.</p>';
+  const list=svMode==='relance'?svRelance:svRappel;
+  const tels=(svMode==='relance'?svRelance.map(r=>r.a.tel):svRappel.map(r=>r.tel)).filter(Boolean);
+  const mails=(svMode==='relance'?[]:svRappel.map(r=>r.mail)).filter(Boolean);
+  q('sv-title').textContent=svMode==='relance'?'🔔 Accompagnants sans réponse':'⏰ Destinataires du rappel';
+  if(svMode==='relance'){
+    q('sv-info').textContent=svRelance.length?`${svRelance.length} accompagnant(s) n'ont pas répondu à au moins une date. Chaque message liste leurs dates manquantes avec leur lien personnel. (Pour les usagers, l'outil ne peut pas savoir qui n'a pas répondu : seules les inscriptions sont enregistrées.)`:'Tout le monde a répondu pour toutes les dates ouvertes 🎉';
+    q('sv-actions').innerHTML=svRelance.length?`<button class="btn btn-sm" onclick="svCopyTels()">📞 Copier les ${tels.length} numéros</button>`:'';
+    q('sv-list').innerHTML=svRelance.map((r,i)=>{
+      const wa=currentCanal==='whatsapp'&&waNumber(r.a.tel), ml=currentCanal==='mail'&&r.a.mail;
+      return `<div class="dispo-row"><span style="flex:1;font-weight:700">${escH(r.a.prenom)} ${escH(r.a.nom)} <small style="color:var(--gray)">— ${r.missing.length} date(s) sans réponse</small><br><small style="color:var(--gray);font-weight:600">${escH(r.a.tel||'')}${r.a.mail?' · '+escH(r.a.mail):''}</small></span>
+        <button class="btn btn-sm" onclick="svCopy(${i})">📋 Message</button>
+        ${wa?`<button class="btn btn-sm btn-green" onclick="svOpenMsg(${i},'wa')">💬 WhatsApp</button>`:''}${ml?`<button class="btn btn-sm btn-green" onclick="svOpenMsg(${i},'mail')">✉ Mail</button>`:''}</div>`;}).join('');
+  } else {
+    const so=db.sorties.find(x=>x.id===v('sv-sortie'));
+    const acc=svRappel.filter(r=>r.k==='acc').length;
+    q('sv-info').textContent=so?`${acc} accompagnant(s) ayant répondu « oui » et ${svRappel.length-acc} usager(s) inscrit(s). Les « oui si nécessaire » ne sont pas inclus.${svQuand(so)?'':' Cette date est passée.'}`:'Choisis la sortie (validée ou validable) : le message reprend automatiquement « demain » / « dans N jours » selon la date.';
+    q('sv-actions').innerHTML=so&&svRappel.length?`<button class="btn btn-sm" onclick="svCopyTels()">📞 Copier les ${tels.length} numéros</button><button class="btn btn-sm btn-green" onclick="svBcc()" ${mails.length?'':'disabled'}>✉ Mail groupé (${mails.length} adresses en CCI)</button>`:'';
+    q('sv-list').innerHTML=!so?'':svRappel.length?svRappel.map((r,i)=>{
+      const wa=currentCanal==='whatsapp'&&waNumber(r.tel), ml=currentCanal==='mail'&&r.mail;
+      return `<div class="dispo-row"><span style="flex:1;font-weight:700">${escH(r.nom)} <small style="color:var(--gray)">${r.k==='acc'?'🚴 accompagnant':(r.inst?'🏢 institution':'🧡 usager')}</small><br><small style="color:var(--gray);font-weight:600">${escH(r.tel)}${r.mail?' · '+escH(r.mail):''}</small></span>
+        <button class="btn btn-sm" onclick="svCopy(${i})">📋 Message</button>
+        ${wa?`<button class="btn btn-sm btn-green" onclick="svOpenMsg(${i},'wa')">💬 WhatsApp</button>`:''}${ml?`<button class="btn btn-sm btn-green" onclick="svOpenMsg(${i},'mail')">✉ Mail</button>`:''}</div>`;}).join(''):'<p style="font-size:13px;color:var(--gray)">Aucun destinataire pour cette sortie (aucun « oui » ni inscription).</p>';
+  }
+}
+function svMsgFor(i,canal){
+  if(svMode==='relance'){ const r=svRelance[i]; return relanceMsg(canal,r.a.prenom||'',r.missing,svLink(r.a.id)); }
+  return rappelMsg(canal,svRappel[i].prenom);
+}
+function svCopy(i){ navigator.clipboard.writeText(svMsgFor(i,currentCanal)).then(()=>toast('📋 Message copié')); }
+function svOpenMsg(i,how){
+  const r=svMode==='relance'?{tel:svRelance[i].a.tel,mail:svRelance[i].a.mail}:svRappel[i];
+  if(how==='wa') window.open('https://wa.me/'+waNumber(r.tel)+'?text='+encodeURIComponent(svMsgFor(i,'whatsapp')),'_blank');
+  else window.open('mailto:'+encodeURIComponent(r.mail)+'?subject='+encodeURIComponent(svMode==='relance'?'THEO2 — Nous attendons ta réponse':'THEO2 — Rappel de sortie')+'&body='+encodeURIComponent(svMsgFor(i,'mail')));
+}
+function svCopyTels(){ const t=(svMode==='relance'?svRelance.map(r=>r.a.tel):svRappel.map(r=>r.tel)).filter(Boolean); navigator.clipboard.writeText(t.join(', ')).then(()=>toast('📞 Numéros copiés')); }
+function svBcc(){ const m=svRappel.map(r=>r.mail).filter(Boolean); window.open('mailto:?bcc='+encodeURIComponent(m.join(','))+'&subject='+encodeURIComponent('THEO2 — Rappel de sortie')+'&body='+encodeURIComponent(rappelMsg('mail',''))); }
+
 // ── ANNULATION URGENTE ──
 let annulRecips=[];
 function refreshAnnulSelect(){
@@ -2077,6 +2226,9 @@ function generateMsg() {
   if(currentMsgType==='dispo') {
     msg=dispoMessage(currentCanal,'[lien personnel de chaque accompagnant]','');
     if(currentCanal==='mail') subj='THEO2 — Demande de disponibilités';
+  } else if(currentMsgType==='suivi') {
+    msg = svMode==='relance' ? relanceMsg(currentCanal,'',[],'[ton lien personnel]') : rappelMsg(currentCanal,'');
+    if(currentCanal==='mail') subj = svMode==='relance' ? 'THEO2 — Nous attendons ta réponse' : 'THEO2 — Rappel de sortie';
   } else if(currentMsgType==='annul') {
     msg=annulMsg(currentCanal,'');
     if(currentCanal==='mail') subj='THEO2 — ANNULATION de la sortie';
@@ -2093,6 +2245,7 @@ function generateMsg() {
   renderDiffAccList();
   renderDiffUsrList();
   renderDiffAnnul();
+  renderSuivi();
 }
 
 function copyMsg() {
