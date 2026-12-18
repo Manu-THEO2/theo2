@@ -224,15 +224,16 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .view-toggle button{padding:6px 14px;font-size:12px;font-weight:800;border:none;background:var(--white);color:var(--gray);cursor:pointer;font-family:inherit}
 .view-toggle button.active{background:var(--orange);color:#fff}
 .recap-wrap{overflow-x:auto;background:var(--white);border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);padding:6px}
-table.recap{width:100%;border-collapse:collapse;font-size:13px;min-width:1000px}
+table.recap{width:100%;border-collapse:collapse;font-size:13px;min-width:1040px}
 table.recap th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--gray);padding:8px 6px;border-bottom:2px solid var(--gray-m);white-space:nowrap}
 table.recap td{padding:4px 4px;border-bottom:1px solid var(--gray-l);vertical-align:middle}
 table.recap input,table.recap select,table.recap textarea{width:100%;font:inherit;font-size:13px;font-weight:600;padding:5px 6px;border:1.5px solid transparent;border-radius:8px;background:transparent;color:var(--dark);outline:none}
 table.recap input:hover,table.recap select:hover,table.recap textarea:hover{border-color:var(--gray-m)}
 table.recap input:focus,table.recap select:focus,table.recap textarea:focus{border-color:var(--orange);background:#fff}
-table.recap textarea{resize:vertical;min-height:30px}
+table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
 .recap-note{font-size:12px;color:var(--gray);font-weight:600;margin:8px 2px}
 .print-only{display:none}
+.rc-print{display:none}
 @media print{
   @page{size:A4 landscape;margin:10mm}
   body{background:#fff}
@@ -245,7 +246,11 @@ table.recap textarea{resize:vertical;min-height:30px}
   .recap-wrap{box-shadow:none;overflow:visible;padding:0}
   table.recap{min-width:0;font-size:10.5px}
   table.recap input,table.recap select,table.recap textarea{border:none!important;padding:2px;appearance:none;-webkit-appearance:none;background:none!important;resize:none;overflow:visible}
+  table.recap .rc-ta{display:none!important}
+  table.recap input,table.recap select{font-size:11px!important}
+  table.recap .rc-print{font-size:11px;display:block;white-space:pre-wrap;word-break:break-word;padding:2px;font-weight:600}
   table.recap tr{page-break-inside:avoid}
+  table.recap input[type=date]::-webkit-calendar-picker-indicator{display:none}
   .content{padding:0!important}
 }
 </style>
@@ -828,7 +833,7 @@ async function doLogin() {
 
 function showMe(user){
   const em=(user.email||'').toLowerCase();
-  const me=(db.accompagnants||[]).find(a=>a.email&&String(a.email).toLowerCase()===em);
+  const me=(db.accompagnants||[]).find(a=>a.mail&&String(a.mail).toLowerCase()===em);
   const el=q('nav-email');
   el.textContent='👤 '+(me?((me.prenom||'')+' '+(me.nom||'')).trim()+' · ':'')+user.email;
   el.title='Connecté en tant que '+user.email;
@@ -1040,23 +1045,27 @@ function renderRecap(list){
   const rows=list2.map(x=>{
     const it=intituleOf(x);
     return `<tr>
-      <td style="width:128px"><input type="date" value="${x.date_sortie||''}" onchange="recapSave('${x.id}','date_sortie',this.value)"></td>
-      <td style="width:170px"><select onchange="recapIntitule('${x.id}',this)">${intOpts(it)}</select>
-        <input type="text" id="rc-lab-${x.id}" placeholder="Précise…" value="${it==='autre'?escH(x.label||''):''}" style="${it==='autre'?'':'display:none;'}margin-top:3px" onchange="recapSave('${x.id}','label',this.value)"></td>
-      <td style="width:150px"><select onchange="recapSave('${x.id}','saison_id',this.value)">${saisonOpts(x.saison_id)}</select></td>
-      <td><input type="text" value="${escH(x.lieu)}" onchange="recapSave('${x.id}','lieu',this.value)"></td>
-      <td style="width:80px"><input type="text" value="${escH(x.heure_rdv)}" placeholder="9h00" onchange="recapSave('${x.id}','heure_rdv',this.value)"></td>
-      <td style="width:160px"><select onchange="recapSave('${x.id}','responsable_id',this.value)">${respOpts(x.responsable_id)}</select></td>
-      <td style="width:92px;font-weight:800;font-size:12px;white-space:nowrap">${RC_STATUT[x.statut]||escH(x.statut)}</td>
-      <td style="min-width:150px"><textarea rows="1" onchange="recapSave('${x.id}','notes',this.value)">${escH(x.notes)}</textarea></td>
+      <td style="width:122px"><input type="date" value="${x.date_sortie||''}" onchange="recapSave('${x.id}','date_sortie',this.value)"></td>
+      <td style="width:150px"><select onchange="recapIntitule('${x.id}',this)">${intOpts(it)}</select>
+        <input type="text" class="rc-ta" id="rc-lab-${x.id}" placeholder="Précise…" value="${it==='autre'?escH(x.label||''):''}" style="${it==='autre'?'':'display:none;'}margin-top:3px" oninput="this.nextElementSibling.textContent=this.value" onchange="recapSave('${x.id}','label',this.value)"><div class="rc-print">${it==='autre'?escH(x.label):''}</div></td>
+      <td style="width:135px"><select onchange="recapSave('${x.id}','saison_id',this.value)">${saisonOpts(x.saison_id)}</select></td>
+      <td style="min-width:180px"><textarea class="rc-ta" rows="1" oninput="rcAuto(this);this.nextElementSibling.textContent=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur()}" onchange="recapSave('${x.id}','lieu',this.value.replace(/\n/g,' '))">${escH(x.lieu)}</textarea><div class="rc-print">${escH(x.lieu)}</div></td>
+      <td style="width:72px"><input type="text" value="${escH(x.heure_rdv)}" placeholder="9h00" onchange="recapSave('${x.id}','heure_rdv',this.value)"></td>
+      <td style="width:165px"><select onchange="recapSave('${x.id}','responsable_id',this.value)">${respOpts(x.responsable_id)}</select></td>
+      <td style="width:88px;font-weight:800;font-size:12px;white-space:nowrap">${RC_STATUT[x.statut]||escH(x.statut)}</td>
+      <td style="min-width:130px"><textarea class="rc-ta" rows="1" oninput="rcAuto(this);this.nextElementSibling.textContent=this.value" onchange="recapSave('${x.id}','notes',this.value)">${escH(x.notes)}</textarea><div class="rc-print">${escH(x.notes)}</div></td>
     </tr>`;
   }).join('');
   q('recap-wrap').innerHTML = list2.length
     ? `<table class="recap"><thead><tr><th>Date</th><th>Intitulé</th><th>Saison</th><th>Lieu</th><th>Heure RDV</th><th>Responsable</th><th>Statut</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>`
     : '<div class="empty"><div class="empty-icon">📅</div><p>Aucune sortie</p></div>';
+  rcAutoAll();
   const f={tous:'Toutes les sorties',proposee:'Sorties proposées',validable:'Sorties validables',validee:'Sorties validées'}[filterSorties]||'';
   q('recap-print-sub').textContent = f+' — '+list2.length+' sortie'+(list2.length>1?'s':'')+' — imprimé le '+new Date().toLocaleDateString('fr-FR');
 }
+function rcAuto(t){ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; }
+function rcAutoAll(){ document.querySelectorAll('table.recap textarea').forEach(rcAuto); }
+window.addEventListener('beforeprint',rcAutoAll);
 function recapIntitule(id,sel){
   const lab=q('rc-lab-'+id);
   if(sel.value==='autre'){ lab.style.display=''; lab.focus(); if(lab.value.trim()) recapSave(id,'label',lab.value); else toast("Précise l'intitulé"); }
