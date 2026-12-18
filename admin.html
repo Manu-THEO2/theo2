@@ -493,6 +493,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
           <div class="f"><label>Début</label><input type="date" id="sj-debut"></div>
           <div class="f"><label>Fin</label><input type="date" id="sj-fin"></div>
           <div class="f" style="grid-column:1/-1"><label>Lieu / hébergement</label><input type="text" id="sj-lieu"></div>
+          <div class="f" style="grid-column:1/-1"><label>Responsable du séjour</label><select id="sj-resp" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:600"></select></div>
           <div class="f" style="grid-column:1/-1"><label>Activités</label>
             <div style="display:flex;gap:16px;font-weight:700;font-size:13px"><label><input type="checkbox" id="sj-act-tandem"> ❄️ Tandem-flex</label><label><input type="checkbox" id="sj-act-cimgo"> ☀️ CIMGO</label></div></div>
         </div>
@@ -549,6 +550,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
           </div>
           <div class="f"><label>Lieu</label><input type="text" id="sf-lieu"></div>
           <div class="f"><label>Heure RDV</label><input type="text" id="sf-heure" placeholder="9h00"></div>
+          <div class="f" style="grid-column:1/-1"><label>Responsable de la sortie</label><select id="sf-resp" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:600"></select></div>
         </div>
       </div>
       <div class="fsec"><div class="fsec-t">Notes</div>
@@ -890,7 +892,7 @@ function sortieCard(s) {
   return `<div class="sortie-card ${s.statut}" onclick="openSortieDetail('${s.id}')">
     <div class="sortie-date">${fmtDateLong(s.date_sortie)}</div>
     <div class="sortie-label">${s.label||''}</div>
-    <div class="sortie-meta">${statutBadge[s.statut]||''}${saisonBadge}</div>
+    <div class="sortie-meta">${statutBadge[s.statut]||''}${saisonBadge}${respName(s)?`<span class="badge badge-gray">👤 ${respName(s)}</span>`:''}</div>
     ${s.lieu?`<div class="sortie-capacite">📍 ${s.lieu}${s.heure_rdv?' à '+s.heure_rdv:''}</div>`:''}
     <div class="sortie-actions">
       <button class="btn btn-sm" onclick="event.stopPropagation();openSortieForm('${s.id}')">✏ Modifier</button>
@@ -922,7 +924,7 @@ async function openSortieDetail(id) {
   currentSortieId = id;
   const s = db.sorties.find(x=>x.id===id);
   if(!s) return;
-  q('sortie-modal-title').textContent = fmtDateLong(s.date_sortie) + (s.label?' — '+s.label:'');
+  q('sortie-modal-title').textContent = fmtDateLong(s.date_sortie) + (s.label?' — '+s.label:'') + (respName(s)?'  ·  👤 '+respName(s):'');
   q('sortie-valider-btn').style.display = s.statut==='validable' ? 'inline-flex' : 'none';
   updateGcalBtn(s);
 
@@ -971,6 +973,19 @@ async function toggleDispo(accId, sortieId, el) {
   await recalcStatut(sortieId);
 }
 
+
+
+// ── RESPONSABLES ──
+function respOf(o){ return o&&o.responsable_id ? db.accompagnants.find(a=>a.id===o.responsable_id) : null; }
+function respName(o){ const a=respOf(o); return a?((a.prenom||'')+' '+(a.nom||'')).trim():''; }
+function respContact(o){ const a=respOf(o); return a?((a.prenom||'')+' '+(a.nom||'')+(a.tel?' — '+a.tel:'')).trim():''; }
+function fillRespSelect(id,cur){
+  const sel=q(id); if(!sel) return;
+  const opt=a=>`<option value="${a.id}">${s(a.prenom)} ${s(a.nom)}</option>`;
+  const com=db.accompagnants.filter(a=>(a.aptitudes||[]).includes('comite')), oth=db.accompagnants.filter(a=>!(a.aptitudes||[]).includes('comite'));
+  sel.innerHTML='<option value="">— aucun —</option>'+(com.length?'<optgroup label="Comité">'+com.map(opt).join('')+'</optgroup>':'')+'<optgroup label="Autres accompagnants">'+oth.map(opt).join('')+'</optgroup>';
+  sel.value=cur||'';
+}
 
 // ── ACTIVITÉ & RÈGLES (l'activité de la sortie prime sur le type de saison) ──
 function activiteOf(s){
@@ -1189,7 +1204,7 @@ function openSortieForm(id=null) {
   set('sf-date',r?.date_sortie); set('sf-saison',r?.saison_id);
   { const lab=r?.label||''; const std=['Sortie CIMGO','Sortie Tandem-Flex'].includes(lab);
     set('sf-intitule', std?lab:(r?'autre':'')); set('sf-label', std?'':lab); onIntituleChange(); }
-  set('sf-lieu',r?.lieu);
+  set('sf-lieu',r?.lieu); fillRespSelect('sf-resp',r?.responsable_id);
   set('sf-heure',r?.heure_rdv); set('sf-notes',r?.notes);
   closeOv('ov-sortie');
   openOv('ov-sortie-form');
@@ -1205,7 +1220,7 @@ async function saveSortie() {
     date_sortie:v('sf-date'), saison_id:v('sf-saison')||null,
     label: intit==='autre' ? v('sf-label').trim() : intit,
     activite: intit==='Sortie CIMGO' ? 'cimgo' : intit==='Sortie Tandem-Flex' ? 'tandem' : 'autre',
-    lieu:v('sf-lieu'),
+    lieu:v('sf-lieu'), responsable_id:v('sf-resp')||null,
     heure_rdv:v('sf-heure'), notes:v('sf-notes'),
   };
   if(!obj.date_sortie) return;
@@ -1641,7 +1656,7 @@ function renderSejours(){
   g.innerHTML=db.sejours.map(sj=>{ const st=sjStats(sj);
     return `<div class="sortie-card ${sj.statut==='confirme'?'validee':sj.statut==='sondage'?'proposee':'validable'}" onclick="openSejour('${sj.id}')">
       <div class="sortie-date">🏔 ${s(sj.nom)}</div>
-      <div class="sortie-meta"><span class="badge badge-orange">${SEJ_STATUT[sj.statut]}</span></div>
+      <div class="sortie-meta"><span class="badge badge-orange">${SEJ_STATUT[sj.statut]}</span>${respName(sj)?`<span class="badge badge-gray">👤 ${respName(sj)}</span>`:''}</div>
       <div style="font-size:13px;font-weight:700;margin-top:6px">${fmtDate(sj.date_debut)} → ${fmtDate(sj.date_fin)}${sj.lieu?' · '+s(sj.lieu):''}</div>
       <div style="font-size:12px;color:var(--gray);font-weight:700;margin-top:6px">${st.interesses} demande(s) · ${st.persInt} pers. · retenus : ${st.persRet}${sj.capacite_places?' / '+sj.capacite_places+' places':''} · ${eur(sj.cout_personne)}/adulte accomp.</div></div>`;}).join('');
 }
@@ -1649,7 +1664,7 @@ function openSejourForm(id=null){
   const r=id?db.sejours.find(x=>x.id===id):null;
   editing={type:'sejour',id};
   q('sj-form-title').textContent=r?'Modifier le séjour':'Nouveau séjour';
-  set('sj-nom',r?.nom); set('sj-debut',r?.date_debut); set('sj-fin',r?.date_fin); set('sj-lieu',r?.lieu);
+  fillRespSelect('sj-resp',r?.responsable_id); set('sj-nom',r?.nom); set('sj-debut',r?.date_debut); set('sj-fin',r?.date_fin); set('sj-lieu',r?.lieu);
   q('sj-act-tandem').checked=!!r?.activites?.includes('tandem'); q('sj-act-cimgo').checked=!!r?.activites?.includes('cimgo');
   set('sj-cout',r?.cout_personne); set('sj-cout-enf',r?.cout_enfant); set('sj-cap',r?.capacite_places); set('sj-notes',r?.notes);
   closeOv('ov-sejour'); openOv('ov-sejour-form');
@@ -1658,7 +1673,7 @@ async function saveSejour(){
   if(!v('sj-nom').trim()||!v('sj-debut')||!v('sj-fin')){ toast('Nom et dates obligatoires'); return; }
   if(v('sj-fin')<v('sj-debut')){ toast('La fin précède le début'); return; }
   const num=id=>v(id)===''?null:Number(v(id));
-  const obj={nom:v('sj-nom').trim(),date_debut:v('sj-debut'),date_fin:v('sj-fin'),lieu:v('sj-lieu'),
+  const obj={nom:v('sj-nom').trim(),date_debut:v('sj-debut'),date_fin:v('sj-fin'),lieu:v('sj-lieu'), responsable_id:v('sj-resp')||null,
     activites:[q('sj-act-tandem').checked&&'tandem',q('sj-act-cimgo').checked&&'cimgo'].filter(Boolean),
     cout_personne:num('sj-cout')||0, cout_enfant:num('sj-cout-enf'), capacite_places:num('sj-cap'), notes:v('sj-notes')};
   const res=editing.id?await sb.from('sejours').update(obj).eq('id',editing.id).select().single():await sb.from('sejours').insert(obj).select().single();
@@ -1688,7 +1703,7 @@ function renderSejourDetail(){
       <td><select onchange="setDemStatut('${x.id}',this.value)" style="font-size:12px;padding:4px;border:2px solid var(--gray-m);border-radius:6px;font-family:inherit;font-weight:700">${Object.entries(DEM_STATUT).map(([k,l])=>`<option value="${k}" ${x.statut===k?'selected':''}>${l}</option>`).join('')}</select></td></tr>`;}).join('');
   q('sj-body').innerHTML=`
     <div class="fsec"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
-      <div style="font-weight:700;font-size:13px">${fmtDateLong(sj.date_debut)} → ${fmtDateLong(sj.date_fin)}${sj.lieu?'<br>📍 '+s(sj.lieu):''}<br>${(sj.activites||[]).map(a=>ACT_LABEL[a]).join(' · ')||'—'} · <b>${eur(sj.cout_personne)}</b>/adulte accompagnant${sj.cout_enfant!=null?' · '+eur(sj.cout_enfant)+'/enfant':''} · usager exonéré</div>
+      <div style="font-weight:700;font-size:13px">${fmtDateLong(sj.date_debut)} → ${fmtDateLong(sj.date_fin)}${sj.lieu?'<br>📍 '+s(sj.lieu):''}${respName(sj)?'<br>👤 Responsable : '+s(respContact(sj)):''}<br>${(sj.activites||[]).map(a=>ACT_LABEL[a]).join(' · ')||'—'} · <b>${eur(sj.cout_personne)}</b>/adulte accompagnant${sj.cout_enfant!=null?' · '+eur(sj.cout_enfant)+'/enfant':''} · usager exonéré</div>
       <div><label style="font-size:11px;font-weight:900;color:var(--gray);text-transform:uppercase">Étape</label><br>
       <select onchange="setSejourStatut(this.value)" style="font-size:13px;padding:8px;border:2px solid var(--gray-m);border-radius:8px;font-family:inherit;font-weight:700">${Object.entries(SEJ_STATUT).map(([k,l])=>`<option value="${k}" ${sj.statut===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
       ${sj.notes?'<p style="font-size:12px;color:var(--gray);margin-top:8px">'+s(sj.notes)+'</p>':''}
@@ -1745,6 +1760,7 @@ function sjMsg(sj,r){
   if(sjMsgTab==='sondage') t=`${hello}\n\nTHEO2 organise un séjour à la montagne : *${sj.nom}*\n📅 ${per}\n${acts?'🚴 '+acts+' + ':''}hébergement adapté sur place.\n💶 ${cout}\n\nVous pouvez venir en famille : il faut simplement qu'au moins une personne vous accompagne pour les gestes du quotidien.\n\nÇa vous intéresse ? Répondez (sans engagement) en indiquant qui vous accompagnerait :\n👉 ${link}${dl?'\nAvant le '+fmtDate(dl)+'.':''}\n\nMerci 🧡`;
   else if(sjMsgTab==='invitation'){ const x=r.dem; t=`${hello}\n\nBonne nouvelle 🎉 votre demande est retenue pour le séjour *${sj.nom}* !\n📅 ${per}\n👥 ${nbPers(x)} personne(s) (${x.nb_adultes} adulte(s), ${x.nb_enfants} enfant(s) + l'usager)\n💶 Coût total : ${eur(coutDem(sj,x))}\n\nMerci de confirmer votre participation :\n👉 ${link}\n\nÀ très vite 🧡`; }
   else t=`${hello}\n\nMerci pour votre intérêt pour le séjour *${sj.nom}*. Le nombre de places étant limité, nous ne pouvons malheureusement pas donner suite cette fois-ci.\n\nNous pensons à vous pour les prochains séjours et sorties 🧡\n\nL'équipe THEO2`;
+  if(respName(sj)) t+='\n\nContact : '+respContact(sj);
   return sjMsgCanal==='mail'?t.replace(/\*/g,''):t;
 }
 function renderSjMsgList(sj){
@@ -1792,7 +1808,7 @@ async function loadAnnulRecips(){
 }
 function annulMsg(canal,prenom){
   const s=db.sorties.find(x=>x.id===v('diff-annul-sortie'));
-  const motif=v('diff-annul-motif'), prec=v('diff-annul-precision'), ct=v('diff-annul-contact');
+  const motif=v('diff-annul-motif'), prec=v('diff-annul-precision'), ct=v('diff-annul-contact')||(s?respContact(s):'');
   const quoi=s?`la sortie THEO2 du ${fmtDateLong(s.date_sortie)}${s.label?' ('+s.label+')':''}`:'la sortie THEO2 [choisir la sortie]';
   const body=`${quoi} est ANNULÉE${motif?' en raison de '+motif:''}.${prec?'\n'+prec:''}`;
   const hello=prenom?`Bonjour ${prenom},`:'Bonjour,';
