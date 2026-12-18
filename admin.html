@@ -347,11 +347,26 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap">
       <button class="canal-btn active" onclick="setMsgType('dispo',this)">📋 Demande dispos accompagnants</button>
       <button class="canal-btn" onclick="setMsgType('confirm',this)">🎉 Dates retenues usagers</button>
+      <button class="canal-btn" onclick="setMsgType('annul',this)" style="border-color:var(--red);color:var(--red)">🚨 Annulation urgente</button>
     </div>
     <div id="diff-dispo-opts">
       <div class="fg" style="margin-bottom:12px">
         <div class="f"><label>Délai de réponse</label><input type="date" id="diff-deadline" oninput="generateMsg()"></div>
         <div class="f"><label>Contact retour</label><input type="text" id="diff-contact" placeholder="Manu — 06 XX XX XX XX" oninput="generateMsg()"></div>
+      </div>
+    </div>
+    <div id="diff-annul-opts" style="display:none">
+      <div class="fg" style="margin-bottom:8px">
+        <div class="f"><label>Sortie à annuler</label>
+          <select id="diff-annul-sortie" onchange="loadAnnulRecips()" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:600"><option value="">— choisir —</option></select>
+        </div>
+        <div class="f"><label>Motif</label>
+          <select id="diff-annul-motif" onchange="generateMsg()" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:600">
+            <option>conditions météorologiques défavorables</option><option>manque d'encadrants disponibles</option><option>problème de matériel</option><option>raisons de sécurité</option><option value="">(sans motif)</option>
+          </select>
+        </div>
+        <div class="f"><label>Précision / report (facultatif)</label><input type="text" id="diff-annul-precision" placeholder="Report envisagé le … / nous vous tiendrons informés" oninput="generateMsg()"></div>
+        <div class="f"><label>Contact</label><input type="text" id="diff-annul-contact" placeholder="Manu — 06 XX XX XX XX" oninput="generateMsg()"></div>
       </div>
     </div>
     <div id="diff-confirm-opts" style="display:none">
@@ -395,6 +410,16 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     <p style="font-size:12px;color:var(--gray);font-weight:600;margin-bottom:10px">Chaque bénéficiaire ou institution a son lien d'inscription. Le message reprend les sorties « validable » / « validée », le canal et la date limite choisis plus haut.</p>
     <input id="diff-usr-q" placeholder="🔍 Rechercher un nom…" oninput="renderDiffUsrList()" style="width:100%;padding:10px;border:2px solid var(--gray-m);border-radius:8px;font:inherit;margin-bottom:10px">
     <div id="diff-usr-list"></div>
+  </div>
+  <div class="section-card" id="diff-annul-card" style="display:none;border-color:var(--red)">
+    <div class="section-title" style="color:var(--red)">🚨 Destinataires de l'annulation</div>
+    <p id="diff-annul-info" style="font-size:12px;color:var(--gray);font-weight:600;margin-bottom:10px">Choisis la sortie : sont concernés les accompagnants disponibles (oui / si nécessaire) et les usagers inscrits.</p>
+    <div id="diff-annul-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div id="diff-annul-list"></div>
+    <div style="margin-top:14px;padding-top:12px;border-top:2px solid var(--gray-m)">
+      <button class="btn btn-sm btn-danger" id="diff-annul-mark" onclick="markSortieAnnulee()" style="display:none">❌ Marquer la sortie comme annulée dans l'outil</button>
+      <p style="font-size:11px;color:var(--gray);font-weight:600;margin-top:6px">Une sortie annulée n'est plus proposée sur les pages accompagnants / usagers. Pense à supprimer l'événement dans Google Agenda s'il a été ajouté.</p>
+    </div>
   </div>
 </div>
 
@@ -1380,10 +1405,12 @@ function refreshDiffSortieSelect() {
 
 function setMsgType(type,el) {
   currentMsgType=type;
-  document.querySelectorAll('#panel-diffusion .canal-btn').forEach(b=>b.classList.remove('active'));
+  el.parentElement.querySelectorAll('.canal-btn').forEach(b=>b.classList.remove('active'));
   el.classList.add('active');
   q('diff-dispo-opts').style.display=type==='dispo'?'block':'none';
   q('diff-confirm-opts').style.display=type==='confirm'?'block':'none';
+  q('diff-annul-opts').style.display=type==='annul'?'block':'none';
+  if(type==='annul') refreshAnnulSelect();
   generateMsg();
 }
 
@@ -1496,6 +1523,73 @@ function openUsr(t,id,how){const u=findUsr(t,id); if(!u) return;
   if(how==='wa') window.open('https://wa.me/'+waNumber(u.tel)+'?text='+encodeURIComponent(usrMsg(u)),'_blank');
   else window.open('mailto:'+encodeURIComponent(u.mail)+'?subject='+encodeURIComponent('THEO2 — Inscription aux sorties')+'&body='+encodeURIComponent(usrMsg(u)));}
 
+
+// ── ANNULATION URGENTE ──
+let annulRecips=[];
+function refreshAnnulSelect(){
+  const sel=q('diff-annul-sortie'); if(!sel) return; const cur=sel.value;
+  const l=db.sorties.filter(s=>s.statut!=='annulee').sort((a,b)=>a.date_sortie.localeCompare(b.date_sortie));
+  sel.innerHTML='<option value="">— choisir —</option>'+l.map(s=>`<option value="${s.id}">${fmtDate(s.date_sortie)} — ${s.label||''} (${s.statut})</option>`).join('');
+  sel.value=cur;
+}
+async function loadAnnulRecips(){
+  annulRecips=[]; const id=v('diff-annul-sortie');
+  if(id){
+    const [dp,ins]=await Promise.all([
+      sb.from('disponibilites').select('accompagnant_id,disponible,reponse').eq('sortie_id',id),
+      sb.from('inscriptions').select('*').eq('sortie_id',id)]);
+    (dp.data||[]).filter(x=>x.disponible||x.reponse==='oui'||x.reponse==='si_necessaire').forEach(x=>{
+      const a=db.accompagnants.find(y=>y.id===x.accompagnant_id); if(a) annulRecips.push({k:'acc',nom:(a.prenom||'')+' '+(a.nom||''),prenom:a.prenom||'',tel:a.tel||'',mail:a.mail||''});});
+    (ins.data||[]).forEach(i=>{
+      if(i.beneficiaire_id){const b=db.beneficiaires.find(y=>y.id===i.beneficiaire_id); if(b) annulRecips.push({k:'usager',nom:(b.prenom||'')+' '+(b.nom||''),prenom:b.prenom||'',tel:b.tel||b.resp_tel||'',mail:b.mail||b.resp_mail||''});}
+      else if(i.institution_id){const t=db.institutions.find(y=>y.id===i.institution_id); if(t) annulRecips.push({k:'usager',nom:t.nom||'',prenom:'',tel:t.ref_tel||'',mail:t.ref_mail||'',inst:true});}
+      else if(i.association_id){const t=db.associations.find(y=>y.id===i.association_id); if(t) annulRecips.push({k:'usager',nom:(t.prenom||'')+' '+(t.nom||'')+(t.association?' ('+t.association+')':''),prenom:t.prenom||'',tel:t.tel||'',mail:t.mail||''});}
+    });
+  }
+  generateMsg();
+}
+function annulMsg(canal,prenom){
+  const s=db.sorties.find(x=>x.id===v('diff-annul-sortie'));
+  const motif=v('diff-annul-motif'), prec=v('diff-annul-precision'), ct=v('diff-annul-contact');
+  const quoi=s?`la sortie THEO2 du ${fmtDateLong(s.date_sortie)}${s.label?' ('+s.label+')':''}`:'la sortie THEO2 [choisir la sortie]';
+  const body=`${quoi} est ANNULÉE${motif?' en raison de '+motif:''}.${prec?'\n'+prec:''}`;
+  const hello=prenom?`Bonjour ${prenom},`:'Bonjour,';
+  if(canal==='mail') return `${hello}\n\nNous sommes au regret de vous informer que ${body}\n\nNous nous excusons pour ce désagrément.${ct?'\nContact : '+ct:''}\n\nL'équipe THEO2`;
+  return `🚨 *ANNULATION THEO2* 🚨\n\n${hello}\n${body.charAt(0).toUpperCase()+body.slice(1)}\n\nNous sommes désolés pour ce désagrément 🧡${ct?'\n📞 '+ct:''}`;
+}
+function renderDiffAnnul(){
+  const card=q('diff-annul-card'); if(!card) return;
+  card.style.display=currentMsgType==='annul'?'block':'none';
+  if(currentMsgType!=='annul') return;
+  const hasS=!!v('diff-annul-sortie');
+  q('diff-annul-mark').style.display=hasS?'inline-flex':'none';
+  const acc=annulRecips.filter(r=>r.k==='acc').length, us=annulRecips.length-acc;
+  q('diff-annul-info').textContent=hasS?`${acc} accompagnant(s) disponible(s) et ${us} usager(s) inscrit(s) concernés. Les boutons envoient un message personnalisé à chacun.`:'Choisis la sortie : sont concernés les accompagnants disponibles (oui / si nécessaire) et les usagers inscrits.';
+  const mails=annulRecips.map(r=>r.mail).filter(Boolean), tels=annulRecips.map(r=>r.tel).filter(Boolean);
+  q('diff-annul-actions').innerHTML=hasS&&annulRecips.length?`<button class="btn btn-sm" onclick="copyAnnulTels()">📞 Copier les ${tels.length} numéros</button><button class="btn btn-sm btn-green" onclick="openAnnulBcc()" ${mails.length?'':'disabled'}>✉ Mail groupé (${mails.length} adresses en CCI)</button>`:'';
+  q('diff-annul-list').innerHTML=!hasS?'':annulRecips.length?annulRecips.map((r,i)=>{
+    const wa=currentCanal==='whatsapp'&&waNumber(r.tel), ml=currentCanal==='mail'&&r.mail;
+    return `<div class="dispo-row"><span style="flex:1;font-weight:700">${s(r.nom)} <small style="color:var(--gray)">${r.k==='acc'?'🚴 accompagnant':(r.inst?'🏢 institution':'🧡 usager')}</small><br><small style="color:var(--gray);font-weight:600">${s(r.tel)}${r.mail?' · '+s(r.mail):''}</small></span>
+      <button class="btn btn-sm" onclick="copyAnnul(${i})">📋 Message</button>
+      ${wa?`<button class="btn btn-sm btn-green" onclick="openAnnul(${i},'wa')">💬 WhatsApp</button>`:''}
+      ${ml?`<button class="btn btn-sm btn-green" onclick="openAnnul(${i},'mail')">✉ Mail</button>`:''}${(!wa&&!ml)?`<small style="color:var(--gray)">${currentCanal==='facebook'?'':'(pas de '+(currentCanal==='mail'?'mail':'téléphone')+')'}</small>`:''}</div>`;}).join(''):'<p style="font-size:13px;color:var(--gray)">Aucun destinataire enregistré pour cette sortie.</p>';
+}
+function copyAnnul(i){navigator.clipboard.writeText(annulMsg(currentCanal,annulRecips[i].prenom)).then(()=>toast('📋 Message copié'));}
+function openAnnul(i,how){const r=annulRecips[i];
+  if(how==='wa') window.open('https://wa.me/'+waNumber(r.tel)+'?text='+encodeURIComponent(annulMsg('whatsapp',r.prenom)),'_blank');
+  else window.open('mailto:'+encodeURIComponent(r.mail)+'?subject='+encodeURIComponent('THEO2 — ANNULATION de la sortie')+'&body='+encodeURIComponent(annulMsg('mail',r.prenom)));}
+function copyAnnulTels(){navigator.clipboard.writeText(annulRecips.map(r=>r.tel).filter(Boolean).join(', ')).then(()=>toast('📞 Numéros copiés'));}
+function openAnnulBcc(){const m=annulRecips.map(r=>r.mail).filter(Boolean);
+  window.open('mailto:?bcc='+encodeURIComponent(m.join(','))+'&subject='+encodeURIComponent('THEO2 — ANNULATION de la sortie')+'&body='+encodeURIComponent(annulMsg('mail','')));}
+async function markSortieAnnulee(){
+  const id=v('diff-annul-sortie'); const so=db.sorties.find(x=>x.id===id); if(!so) return;
+  if(!confirm('Marquer cette sortie comme ANNULÉE ?\n'+fmtDateLong(so.date_sortie)+(so.label?' — '+so.label:'')+'\n\nElle ne sera plus proposée aux accompagnants ni aux usagers. (Les messages ne sont pas envoyés par cette action.)')) return;
+  const {error}=await sb.from('sorties').update({statut:'annulee'}).eq('id',id);
+  if(error){ toast('Erreur : '+error.message); return; }
+  so.statut='annulee'; renderDashboard(); renderSorties(); refreshAnnulSelect(); q('diff-annul-sortie').value=''; annulRecips=[]; generateMsg();
+  toast('❌ Sortie marquée annulée'+(so.gcal_event_id?' — pense à supprimer l\'événement Google Agenda':''));
+}
+
 function generateMsg() {
   const lieu=v('diff-lieu')||'[lieu à préciser]', heure=v('diff-heure')||'[heure]';
   const contact2=v('diff-contact2')||'[votre contact]';
@@ -1504,6 +1598,9 @@ function generateMsg() {
   if(currentMsgType==='dispo') {
     msg=dispoMessage(currentCanal,'[lien personnel de chaque accompagnant]','');
     if(currentCanal==='mail') subj='THEO2 — Demande de disponibilités';
+  } else if(currentMsgType==='annul') {
+    msg=annulMsg(currentCanal,'');
+    if(currentCanal==='mail') subj='THEO2 — ANNULATION de la sortie';
   } else {
     const sortieId=v('diff-sortie');
     const sortie=db.sorties.find(x=>x.id===sortieId);
@@ -1516,6 +1613,7 @@ function generateMsg() {
   else q('mail-subj-row').style.display='none';
   renderDiffAccList();
   renderDiffUsrList();
+  renderDiffAnnul();
 }
 
 function copyMsg() {
