@@ -385,6 +385,11 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
       <button class="btn" onclick="generateMsg()">↻ Actualiser</button>
     </div>
   </div>
+  <div class="section-card" id="diff-links-card">
+    <div class="section-title">Liens personnels des accompagnants</div>
+    <p style="font-size:12px;color:var(--gray);font-weight:600;margin-bottom:10px">Chaque accompagnant a son propre lien : il répond Oui / Non / Oui si nécessaire sans créer de compte. Le canal (WhatsApp / Mail) et la date limite choisis plus haut sont repris dans le message.</p>
+    <div id="diff-acc-list"></div>
+  </div>
 </div>
 
 </div><!-- /content -->
@@ -1349,23 +1354,78 @@ function setCanal(canal,el) {
   generateMsg();
 }
 
-function generateMsg() {
-  const validees=db.sorties.filter(s=>s.statut==='validee');
+function dispoLink(accId) {
+  const base = location.href.split('#')[0].split('?')[0].replace(/admin\.html$/,'dispo.html');
+  const dl = v('diff-deadline');
+  return base + '?id=' + accId + (dl ? '&deadline=' + dl : '');
+}
+
+function dispoMessage(canal, link, prenom) {
   const deadline=v('diff-deadline'), contact=v('diff-contact')||'[votre contact]';
+  const dates=db.sorties.filter(x=>x.statut==='proposee'||x.statut==='validable');
+  const lines=dates.length ? dates.map(d=>`  ☐ ${fmtDateLong(d.date_sortie)}${d.label?' — '+d.label:''}`).join('\n') : '  [aucune date proposée]';
+  const dl = deadline ? ('Réponse avant le '+fmtDate(deadline)+'.') : '';
+  if(canal==='whatsapp') return `Bonjour${prenom?' '+prenom:' à tous'} 👋\n\nNous préparons les prochaines sorties THEO2 !\n\n📅 *Dates envisagées :*\n${lines}\n\nPour répondre (✔ oui / ✘ non / 👍 oui si nécessaire), un clic suffit :\n👉 ${link}\n${dl?'⏰ '+dl+'\n':''}\nMerci 🧡\n${contact}`;
+  if(canal==='mail') return `Bonjour${prenom?' '+prenom:''},\n\nNous préparons les prochaines sorties THEO2.\n\nDates envisagées :\n${lines}\n\nMerci d\'indiquer vos disponibilités (oui / non / oui si nécessaire) en cliquant sur votre lien personnel :\n${link}\n${dl?dl+'\n':''}\nCordialement,\n${contact}`;
+  return `🧡 THEO2 — Appel aux bénévoles !\n\n${lines}\n\nContactez-nous pour vous porter disponible.${dl?' '+dl:''}\n👉 ${contact}`;
+}
+
+function waNumber(tel) {
+  let d=(tel||'').replace(/[^0-9+]/g,'');
+  if(!d) return '';
+  if(d.startsWith('+')) return d.slice(1);
+  if(d.startsWith('00')) return d.slice(2);
+  if(d.startsWith('0') && d.length===10) return '33'+d.slice(1);
+  return d;
+}
+
+function renderDiffAccList() {
+  const box=q('diff-acc-list'); if(!box) return;
+  const card=q('diff-links-card'); if(card) card.style.display = currentMsgType==='dispo' ? 'block' : 'none';
+  if(!db.accompagnants.length) { box.innerHTML='<p style="font-size:13px;color:var(--gray)">Aucun accompagnant</p>'; return; }
+  box.innerHTML = db.accompagnants.map(a=>{
+    const wa = currentCanal==='whatsapp' && waNumber(a.tel);
+    const ml = currentCanal==='mail' && a.mail;
+    return `<div class="dispo-row">
+      <span style="flex:1;font-weight:700">${s(a.prenom)} ${s(a.nom)}<br><small style="color:var(--gray);font-weight:600">${s(a.tel||'')}${a.mail?' · '+s(a.mail):''}</small></span>
+      <button class="btn btn-sm" onclick="copyAccMsg('${a.id}')">📋 Message</button>
+      <button class="btn btn-sm" onclick="copyAccLink('${a.id}')">🔗 Lien</button>
+      ${wa?`<button class="btn btn-sm btn-green" onclick="openAccWA('${a.id}')">💬 WhatsApp</button>`:''}
+      ${ml?`<button class="btn btn-sm btn-green" onclick="openAccMail('${a.id}')">✉ Mail</button>`:''}
+    </div>`;
+  }).join('');
+}
+
+function accMsg(accId) {
+  const a=db.accompagnants.find(x=>x.id===accId); if(!a) return '';
+  return dispoMessage(currentCanal, dispoLink(accId), a.prenom||'');
+}
+function copyAccMsg(accId) {
+  navigator.clipboard.writeText(accMsg(accId)).then(()=>toast('📋 Message copié'));
+}
+function copyAccLink(accId) {
+  navigator.clipboard.writeText(dispoLink(accId)).then(()=>toast('🔗 Lien copié'));
+}
+function openAccWA(accId) {
+  const a=db.accompagnants.find(x=>x.id===accId); if(!a) return;
+  window.open('https://wa.me/'+waNumber(a.tel)+'?text='+encodeURIComponent(accMsg(accId)),'_blank');
+}
+function openAccMail(accId) {
+  const a=db.accompagnants.find(x=>x.id===accId); if(!a||!a.mail) return;
+  window.open('mailto:'+encodeURIComponent(a.mail)+'?subject='+encodeURIComponent('THEO2 — Demande de disponibilités')+'&body='+encodeURIComponent(accMsg(accId)));
+}
+
+function generateMsg() {
   const lieu=v('diff-lieu')||'[lieu à préciser]', heure=v('diff-heure')||'[heure]';
   const contact2=v('diff-contact2')||'[votre contact]';
   let msg='', subj='';
-  const dates=db.sorties.filter(s=>s.statut==='proposee'||s.statut==='validable');
 
   if(currentMsgType==='dispo') {
-    const dateLines=dates.length?dates.map((d,i)=>`  ${i+1}. ${fmtDate(d.date_sortie)}${d.label?' — '+d.label:''}`)
-      .join('\n'):'  [aucune date proposée]';
-    if(currentCanal==='whatsapp') msg=`Bonjour à tous 👋\n\nNous préparons les prochaines sorties THEO2 !\n\n📅 *Dates envisagées :*\n${dateLines}\n\nMerci de me répondre avec vos disponibilités.${deadline?'\n⏰ Avant le '+fmtDate(deadline)+'.':''}\n\nMerci 🧡\n${contact}`;
-    else if(currentCanal==='mail') { subj='THEO2 — Demande de disponibilités'; msg=`Bonjour,\n\nNous préparons les prochaines sorties THEO2.\n\nDates envisagées :\n${dateLines}\n\nMerci de répondre avec vos disponibilités.${deadline?'\nRéponse avant le '+fmtDate(deadline)+'.':''}\n\nCordialement,\n${contact}`; }
-    else msg=`🧡 THEO2 — Appel aux bénévoles !\n\n${dateLines}\n\nContactez-nous.${deadline?' Avant le '+fmtDate(deadline)+'.':''}\n👉 ${contact}`;
+    msg=dispoMessage(currentCanal,'[lien personnel de chaque accompagnant]','');
+    if(currentCanal==='mail') subj='THEO2 — Demande de disponibilités';
   } else {
     const sortieId=v('diff-sortie');
-    const sortie=db.sorties.find(s=>s.id===sortieId);
+    const sortie=db.sorties.find(x=>x.id===sortieId);
     if(currentCanal==='whatsapp') msg=`Bonjour à tous 👋\n\nNous sommes heureux de vous annoncer une prochaine sortie THEO2 !\n\n📅 *Date :* ${sortie?fmtDateLong(sortie.date_sortie):'[date]'}\n📍 *RDV :* ${lieu}\n🕘 *Heure :* ${heure}\n\nPour vous inscrire : ${contact2} 🧡`;
     else if(currentCanal==='mail') { subj='THEO2 — Sortie confirmée !'; msg=`Bonjour,\n\nNous avons le plaisir de vous annoncer une prochaine sortie :\n\nDate : ${sortie?fmtDateLong(sortie.date_sortie):'[date]'}\nRDV : ${lieu} à ${heure}\n\nInscriptions : ${contact2}\n\nCordialement,\nL\'équipe THEO2`; }
     else msg=`🧡 THEO2 — Sortie confirmée !\n\n📅 ${sortie?fmtDateLong(sortie.date_sortie):'[date]'}\n📍 ${lieu} à ${heure}\n\n👉 Inscriptions : ${contact2} · Rejoignez-nous ! 💚`;
@@ -1373,6 +1433,7 @@ function generateMsg() {
   q('msg-preview').textContent=msg;
   if(currentCanal==='mail') { q('mail-subj-preview').textContent=subj; q('mail-subj-row').style.display='block'; }
   else q('mail-subj-row').style.display='none';
+  renderDiffAccList();
 }
 
 function copyMsg() {
