@@ -292,6 +292,7 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
   </div>
   <div class="nav-user">
     <span id="nav-email" style="display:none"></span>
+    <button class="logout-btn" id="backup-btn" onclick="exportBackup()">💾 Sauvegarde</button>
     <button class="logout-btn" onclick="openPwd()">🔑 Mot de passe</button>
     <button class="logout-btn" onclick="doLogout()">Déconnexion</button>
   </div>
@@ -851,6 +852,41 @@ async function doLogout() {
 
 q('login-password').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
 
+// ── SAUVEGARDE ──
+const BACKUP_TABLES=['accompagnants','beneficiaires','institutions','institution_participants','associations','saisons','sorties','disponibilites','inscriptions','historique_sorties','sejours','sejour_demandes'];
+async function buildBackup(){
+  const out={_meta:{app:'THEO2',date:new Date().toISOString(),tables:{}}};
+  for(const t of BACKUP_TABLES){
+    let rows=[], from=0;
+    while(true){
+      const { data, error } = await sb.from(t).select('*').range(from,from+999);
+      if(error) throw new Error(t+' : '+error.message);
+      rows=rows.concat(data||[]);
+      if(!data||data.length<1000) break;
+      from+=1000;
+    }
+    out[t]=rows; out._meta.tables[t]=rows.length;
+  }
+  return out;
+}
+async function exportBackup(){
+  const btn=q('backup-btn'); const old=btn.textContent; btn.disabled=true; btn.textContent='⏳ Sauvegarde…';
+  try{
+    const b=await buildBackup();
+    const url=URL.createObjectURL(new Blob([JSON.stringify(b,null,1)],{type:'application/json'}));
+    const a=document.createElement('a'); a.href=url; a.download='THEO2-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const n=Object.values(b._meta.tables).reduce((x,y)=>x+y,0);
+    try{ localStorage.setItem('theo2_last_backup',new Date().toISOString()); }catch(e){}
+    toast('💾 Sauvegarde téléchargée ('+n+' lignes)');
+  }catch(e){ toast('Erreur sauvegarde : '+e.message); }
+  btn.disabled=false; btn.textContent=old; showBackupAge();
+}
+function showBackupAge(){
+  let d=null; try{ d=localStorage.getItem('theo2_last_backup'); }catch(e){}
+  q('backup-btn').title = d ? 'Dernière sauvegarde depuis ce navigateur : '+new Date(d).toLocaleString('fr-FR') : 'Aucune sauvegarde faite depuis ce navigateur';
+}
+
 // ── MOT DE PASSE ──
 let PWD_FORCED = false;
 function openPwd(forced){
@@ -887,6 +923,7 @@ async function initApp() {
   q('app-screen').style.display='block';
   const { data:{ user } } = await sb.auth.getUser();
   if(user) showMe(user);
+  showBackupAge();
   await loadAll();
   if(user) showMe(user);
   renderDashboard();
