@@ -107,13 +107,65 @@ const P = new URLSearchParams(location.search), T = P.get('t'), ID = P.get('id')
 const app = document.getElementById('app');
 const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt = d => new Date(d+'T12:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-let U;
+let U, SJ=null;
+
+const eur=n=>(Math.round(n*100)/100).toLocaleString('fr-FR',{maximumFractionDigits:2})+' €';
+const actL={tandem:'Tandem-flex',cimgo:'CIMGO'};
+function sjCout(s,a,e){ const ce=s.cout_enfant==null?+s.cout_personne:+s.cout_enfant; return (1+a)*(+s.cout_personne)+e*ce; }
+function sejoursHtml(){
+  if(!SJ||!SJ.sejours||!SJ.sejours.length) return '';
+  let h='<div class="card"><div class="card-header">🏔 Séjours à la montagne</div>';
+  SJ.sejours.forEach(s=>{
+    const d=s.demande, acts=(s.activites||[]).map(a=>actL[a]).filter(Boolean).join(' + ');
+    h+=`<div style="padding:16px 18px;border-bottom:1px solid var(--gray-m)"><b style="font-size:16px">${esc(s.nom)}</b>
+    <small style="display:block;color:var(--gray);font-weight:600;margin:2px 0 8px">Du ${fmt(s.date_debut)} au ${fmt(s.date_fin)}${s.lieu?' · '+esc(s.lieu):''}${acts?' · '+acts:''}</small>
+    <div style="font-size:13px;font-weight:700;margin-bottom:10px">💶 ${eur(+s.cout_personne)} par personne${s.cout_enfant!=null&&+s.cout_enfant!==+s.cout_personne?' (enfant : '+eur(+s.cout_enfant)+')':''} · hébergement adapté sur place.<br>Vous pouvez venir en famille. Au moins une personne doit vous accompagner pour les gestes du quotidien.</div>`;
+    if(d&&d.statut==='retenu') h+=`<div class="msg ok">🎉 Vous êtes invité(e) ! ${1+d.nb_adultes+d.nb_enfants} personne(s) · coût total : <b>${eur(sjCout(s,d.nb_adultes,d.nb_enfants))}</b></div>
+      <div style="display:flex;gap:8px"><button class="btn" onclick="sjConf('${s.id}',true)">✔ Je confirme</button><button class="btn" style="background:var(--gray)" onclick="sjConf('${s.id}',false)">✘ Je ne peux pas</button></div>`;
+    else if(d&&d.statut==='confirme') h+=`<div class="msg ok">✅ Participation confirmée (${1+d.nb_adultes+d.nb_enfants} personne(s), ${eur(sjCout(s,d.nb_adultes,d.nb_enfants))}). À bientôt !</div><button class="btn" style="background:var(--gray);font-size:13px" onclick="sjConf('${s.id}',false)">Finalement, je ne peux pas venir</button>`;
+    else if(d&&d.statut==='decline') h+=`<div class="msg">Vous avez décliné l'invitation. <a href="#" onclick="sjConf('${s.id}',true);return false">Finalement je confirme</a></div>`;
+    else if(d&&d.statut==='non_retenu') h+=`<div class="msg">Merci pour votre intérêt. Les places étant limitées, nous n'avons pas pu retenir votre demande cette fois. Nous pensons à vous pour la suite 🧡</div>`;
+    else if(s.statut!=='sondage') h+=`<div class="msg">Votre demande est à l'étude. Nous revenons vers vous très vite.</div>`;
+    else {
+      const a=d?d.nb_adultes:1, e=d?d.nb_enfants:0;
+      h+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px">
+        <label style="font-size:12px;font-weight:800">Adultes qui vous accompagnent<input class="nb" style="width:100%;margin-top:4px" type="number" min="0" max="20" id="sj-a-${s.id}" value="${a}" oninput="sjEst('${s.id}')"></label>
+        <label style="font-size:12px;font-weight:800">Enfants<input class="nb" style="width:100%;margin-top:4px" type="number" min="0" max="20" id="sj-e-${s.id}" value="${e}" oninput="sjEst('${s.id}')"></label></div>
+        <label style="font-size:12px;font-weight:800;display:block;margin-bottom:8px">Qui s'occupera de vous pour les gestes du quotidien ? (nom et lien : conjoint, parent, aidant…)<input type="text" id="sj-r-${s.id}" class="nb" style="width:100%;margin-top:4px;text-align:left" maxlength="200" value="${esc(d?d.referent:'')}"></label>
+        <label style="font-size:12px;font-weight:800;display:block;margin-bottom:8px">Remarques (besoins particuliers, régime…)<input type="text" id="sj-n-${s.id}" class="nb" style="width:100%;margin-top:4px;text-align:left" maxlength="500" value="${esc(d?d.notes:'')}"></label>
+        <div id="sj-est-${s.id}" style="font-size:13px;font-weight:800;color:var(--orange-d);margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px"><button class="btn" onclick="sjSend('${s.id}')">${d?'Mettre à jour ma demande':'Je suis intéressé(e)'}</button>${d?`<button class="btn" style="background:var(--gray)" onclick="sjRetire('${s.id}')">Retirer ma demande</button>`:''}</div>
+        <small style="display:block;color:var(--gray);font-weight:600;margin-top:6px">Sans engagement : vous recevrez ensuite une invitation si votre demande est retenue.</small>`;
+    }
+    h+='</div>';
+  });
+  return h+'</div>';
+}
+function sjEst(id){ const s=SJ.sejours.find(x=>x.id===id); const a=parseInt(document.getElementById('sj-a-'+id).value)||0, e=parseInt(document.getElementById('sj-e-'+id).value)||0;
+  document.getElementById('sj-est-'+id).textContent='👥 '+(1+a+e)+' personne(s) · coût estimé : '+eur(sjCout(s,a,e)); }
+async function sjReload(msg){ const r=await sb.rpc('sejour_get',{p_benef:ID}); SJ=r.data; render(msg); window.scrollTo(0,0); }
+async function sjSend(id){
+  const a=parseInt(document.getElementById('sj-a-'+id).value)||0, e=parseInt(document.getElementById('sj-e-'+id).value)||0, ref=document.getElementById('sj-r-'+id).value.trim();
+  if(a<1){ alert('Au moins un adulte doit vous accompagner pour les gestes du quotidien.'); return; }
+  if(!ref){ alert('Indiquez qui s\u2019occupera de vous pour les gestes du quotidien.'); return; }
+  const {error}=await sb.rpc('sejour_repondre',{p_benef:ID,p_sejour:id,p_adultes:a,p_enfants:e,p_referent:ref,p_notes:document.getElementById('sj-n-'+id).value.trim(),p_retire:false});
+  if(error){ alert('Erreur : '+(error.message.includes('clos')?'le sondage est clos.':error.message)); return; }
+  sjReload('<div class="msg ok">✅ Merci, votre demande est enregistrée. Vous pouvez la modifier avec le même lien tant que le sondage est ouvert.</div>');
+}
+async function sjRetire(id){ if(!confirm('Retirer votre demande ?')) return;
+  const {error}=await sb.rpc('sejour_repondre',{p_benef:ID,p_sejour:id,p_adultes:0,p_enfants:0,p_referent:'',p_notes:'',p_retire:true});
+  if(error){ alert('Erreur : '+error.message); return; } sjReload('<div class="msg ok">Votre demande a été retirée.</div>'); }
+async function sjConf(id,ok){ const {error}=await sb.rpc('sejour_confirmer',{p_benef:ID,p_sejour:id,p_accepte:ok});
+  if(error){ alert('Erreur : '+error.message); return; } sjReload(ok?'<div class="msg ok">✅ Merci, c\u2019est confirmé !</div>':'<div class="msg">C\u2019est noté, merci de nous avoir prévenus.</div>'); }
+
 function expired(){ return DL && new Date() > new Date(DL+'T23:59:59'); }
 async function init(){
   if(!T||!ID){ app.innerHTML='<div class="msg err">Lien incomplet. Utilise le lien reçu de THEO2.</div>'; return; }
   const {data,error} = await sb.rpc('inscr_get',{p_type:T,p_id:ID});
   if(error||!data){ app.innerHTML='<div class="msg err">Lien inconnu ou désactivé. Contacte THEO2.</div>'; return; }
-  U=data; render();
+  U=data;
+  if(T==='b'){ const r=await sb.rpc('sejour_get',{p_benef:ID}); SJ=r.data; }
+  render();
 }
 function render(msg){
   const mine={}; U.inscrits.forEach(i=>mine[i.sortie_id]=i.nb);
@@ -121,7 +173,8 @@ function render(msg){
   let h=`<div class="hero"><div class="hero-name">Bonjour ${esc(U.nom)} 👋</div><div class="hero-sub">Coche les sorties auxquelles tu souhaites participer.</div></div>`;
   if(DL) h+=`<div class="deadline ${expired()?'expired':''}">⏰ ${expired()?'Inscriptions closes depuis le ':'Réponse possible jusqu’au '}${fmt(DL)}</div>`;
   if(msg) h+=msg;
-  if(!U.sorties.length) h+='<div class="msg">Aucune sortie ouverte aux inscriptions pour le moment.</div>';
+  h+=sejoursHtml();
+  if(!U.sorties.length) { if(!(SJ&&SJ.sejours&&SJ.sejours.length)) h+='<div class="msg">Aucune sortie ouverte aux inscriptions pour le moment.</div>'; }
   else {
     h+='<div class="card"><div class="card-header">📅 Sorties proposées</div>';
     U.sorties.forEach(s=>{ const on=s.id in mine;
@@ -132,6 +185,7 @@ function render(msg){
     if(!expired()) h+='<button class="btn" id="send" onclick="send()">Envoyer mes choix</button>';
   }
   app.innerHTML=h;
+  if(SJ&&SJ.sejours) SJ.sejours.forEach(s=>{ if(document.getElementById('sj-est-'+s.id)) sjEst(s.id); });
 }
 async function send(){
   const btn=document.getElementById('send'); btn.disabled=true;

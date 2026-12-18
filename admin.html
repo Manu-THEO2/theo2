@@ -214,6 +214,10 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .fv{font-size:13px;font-weight:700}
 .fv.muted{color:var(--gray);font-weight:600}
 .fv.alert-r{color:#791F1F;background:#FCEBEB;padding:5px 9px;border-radius:var(--rs);font-size:12px;font-weight:700}
+
+.sj-table{width:100%;border-collapse:collapse;font-size:12.5px}.sj-table th{text-align:left;padding:6px 8px;font-size:11px;text-transform:uppercase;color:var(--gray);border-bottom:2px solid var(--gray-m)}
+.sj-table td{padding:7px 8px;border-bottom:1px solid var(--gray-m);vertical-align:top;font-weight:600}
+.sj-bar{height:12px;border-radius:8px;background:var(--gray-l);overflow:hidden;margin:6px 0}.sj-bar>i{display:block;height:100%;background:var(--green)}.sj-bar.over>i{background:var(--red)}
 </style>
 </head>
 <body>
@@ -246,6 +250,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     <button class="ntab active" onclick="switchPanel('dashboard',this)">🏠 Tableau de bord</button>
     <button class="ntab" onclick="switchPanel('sorties',this)">📅 Sorties</button>
     <button class="ntab" onclick="switchPanel('contacts',this)">👥 Contacts</button>
+    <button class="ntab" onclick="switchPanel('sejours',this)">🏔 Séjours</button>
     <button class="ntab" onclick="switchPanel('diffusion',this)">📣 Diffusion</button>
   </div>
   <div class="nav-user">
@@ -337,6 +342,16 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     </div>
     <div class="grid" id="asso-grid"><div class="loader"><div class="spinner"></div>Chargement...</div></div>
   </div>
+</div>
+
+<!-- SEJOURS -->
+<div class="panel" id="panel-sejours">
+  <div class="topbar">
+    <h2>Séjours à la <span>montagne</span></h2>
+    <div class="topbar-r"><button class="add-btn" onclick="openSejourForm()">＋ Nouveau séjour</button></div>
+  </div>
+  <p style="font-size:13px;color:var(--gray);font-weight:600;margin-bottom:14px">Déroulé : 1) sondage auprès des usagers · 2) tu choisis qui est retenu · 3) invitations aux retenus + message aux non-retenus · 4) confirmations.</p>
+  <div class="sorties-grid" id="sejours-grid"></div>
 </div>
 
 <!-- DIFFUSION -->
@@ -464,6 +479,52 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
         <div id="groupes-container"></div>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- MODAL FORM SEJOUR -->
+<div class="ov" id="ov-sejour-form">
+  <div class="modal">
+    <div class="mhdr"><div class="mtitle" id="sj-form-title">Nouveau séjour</div><button class="mclose" onclick="closeOv('ov-sejour-form')">✕</button></div>
+    <div class="mbody">
+      <div class="fsec"><div class="fsec-t">Le séjour</div>
+        <div class="fg">
+          <div class="f" style="grid-column:1/-1"><label>Nom du séjour</label><input type="text" id="sj-nom" placeholder="Ex : Séjour montagne — Les Orres"></div>
+          <div class="f"><label>Début</label><input type="date" id="sj-debut"></div>
+          <div class="f"><label>Fin</label><input type="date" id="sj-fin"></div>
+          <div class="f" style="grid-column:1/-1"><label>Lieu / hébergement</label><input type="text" id="sj-lieu"></div>
+          <div class="f" style="grid-column:1/-1"><label>Activités</label>
+            <div style="display:flex;gap:16px;font-weight:700;font-size:13px"><label><input type="checkbox" id="sj-act-tandem"> ❄️ Tandem-flex</label><label><input type="checkbox" id="sj-act-cimgo"> ☀️ CIMGO</label></div></div>
+        </div>
+      </div>
+      <div class="fsec"><div class="fsec-t">Coût & places</div>
+        <div class="fg">
+          <div class="f"><label>Coût par personne (€)</label><input type="number" id="sj-cout" min="0" step="0.5"></div>
+          <div class="f"><label>Coût enfant (€) — vide = même tarif</label><input type="number" id="sj-cout-enf" min="0" step="0.5"></div>
+          <div class="f"><label>Places d'hébergement (personnes)</label><input type="number" id="sj-cap" min="0"></div>
+        </div>
+      </div>
+      <div class="fsec"><div class="fsec-t">Notes</div><div class="f"><textarea id="sj-notes" rows="2"></textarea></div></div>
+    </div>
+    <div class="mfoot">
+      <button class="btn" onclick="closeOv('ov-sejour-form')">Annuler</button>
+      <button class="btn btn-primary" onclick="saveSejour()">Enregistrer ✓</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL DETAIL SEJOUR -->
+<div class="ov" id="ov-sejour">
+  <div class="modal wide">
+    <div class="mhdr">
+      <div class="mtitle" id="sj-title">Séjour</div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm btn-green" onclick="openSejourForm(currentSejourId)">✏ Modifier</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteSejour()">🗑 Supprimer</button>
+        <button class="mclose" onclick="closeOv('ov-sejour')">✕</button>
+      </div>
+    </div>
+    <div class="mbody" id="sj-body"></div>
   </div>
 </div>
 
@@ -744,6 +805,7 @@ async function loadAll() {
   db.associations = asso.data || [];
   db.sorties = sorties.data || [];
   db.saisons = saisons.data || [];
+  await loadSejours();
   refreshSaisonSelect();
   refreshDiffSortieSelect();
 }
@@ -755,6 +817,7 @@ function switchPanel(name, el) {
   el.classList.add('active');
   q('panel-'+name).classList.add('active');
   if(name==='diffusion') { renderDiffAccList(); generateMsg(); }
+  if(name==='sejours') renderSejours();
 }
 
 function switchContacts(name, el) {
@@ -1552,6 +1615,156 @@ function openUsr(t,id,how){const u=findUsr(t,id); if(!u) return;
   if(how==='wa') window.open('https://wa.me/'+waNumber(u.tel)+'?text='+encodeURIComponent(usrMsg(u)),'_blank');
   else window.open('mailto:'+encodeURIComponent(u.mail)+'?subject='+encodeURIComponent('THEO2 — Inscription aux sorties')+'&body='+encodeURIComponent(usrMsg(u)));}
 
+
+// ── SÉJOURS À LA MONTAGNE ──
+db.sejours=[]; db.sejDem=[];
+let currentSejourId=null, sjMsgTab='sondage', sjMsgCanal='whatsapp';
+async function loadSejours(){
+  const [a,b]=await Promise.all([sb.from('sejours').select('*').order('date_debut'), sb.from('sejour_demandes').select('*')]);
+  db.sejours=a.data||[]; db.sejDem=b.data||[];
+}
+const SEJ_STATUT={sondage:'📝 Sondage ouvert',selection:'🧮 Sélection & invitations',confirme:'✅ Confirmé',annule:'Annulé'};
+const DEM_STATUT={interesse:'Intéressé',retenu:'Retenu (invité)',non_retenu:'Non retenu',confirme:'Confirmé',decline:'A décliné'};
+const nbPers=d=>1+(d.nb_adultes||0)+(d.nb_enfants||0);
+const coutEnf=sj=>sj.cout_enfant==null?Number(sj.cout_personne):Number(sj.cout_enfant);
+const coutDem=(sj,d)=>(1+(d.nb_adultes||0))*Number(sj.cout_personne)+(d.nb_enfants||0)*coutEnf(sj);
+const eur=n=>(Math.round(n*100)/100).toLocaleString('fr-FR',{maximumFractionDigits:2})+' €';
+function sjStats(sj){
+  const dem=db.sejDem.filter(x=>x.sejour_id===sj.id);
+  const sum=l=>l.reduce((t,x)=>t+nbPers(x),0);
+  const ret=dem.filter(x=>x.statut==='retenu'||x.statut==='confirme');
+  return {dem, interesses:dem.length, persInt:sum(dem), retenus:ret.length, persRet:sum(ret), confirmes:dem.filter(x=>x.statut==='confirme').length};
+}
+function renderSejours(){
+  const g=q('sejours-grid'); if(!g) return;
+  if(!db.sejours.length){ g.innerHTML='<div class="alerte alerte-info">Aucun séjour pour le moment. Crée le premier avec « ＋ Nouveau séjour ».</div>'; return; }
+  g.innerHTML=db.sejours.map(sj=>{ const st=sjStats(sj);
+    return `<div class="sortie-card ${sj.statut==='confirme'?'validee':sj.statut==='sondage'?'proposee':'validable'}" onclick="openSejour('${sj.id}')">
+      <div class="sortie-date">🏔 ${s(sj.nom)}</div>
+      <div class="sortie-meta"><span class="badge badge-orange">${SEJ_STATUT[sj.statut]}</span></div>
+      <div style="font-size:13px;font-weight:700;margin-top:6px">${fmtDate(sj.date_debut)} → ${fmtDate(sj.date_fin)}${sj.lieu?' · '+s(sj.lieu):''}</div>
+      <div style="font-size:12px;color:var(--gray);font-weight:700;margin-top:6px">${st.interesses} demande(s) · ${st.persInt} pers. · retenus : ${st.persRet}${sj.capacite_places?' / '+sj.capacite_places+' places':''} · ${eur(sj.cout_personne)}/pers.</div></div>`;}).join('');
+}
+function openSejourForm(id=null){
+  const r=id?db.sejours.find(x=>x.id===id):null;
+  editing={type:'sejour',id};
+  q('sj-form-title').textContent=r?'Modifier le séjour':'Nouveau séjour';
+  set('sj-nom',r?.nom); set('sj-debut',r?.date_debut); set('sj-fin',r?.date_fin); set('sj-lieu',r?.lieu);
+  q('sj-act-tandem').checked=!!r?.activites?.includes('tandem'); q('sj-act-cimgo').checked=!!r?.activites?.includes('cimgo');
+  set('sj-cout',r?.cout_personne); set('sj-cout-enf',r?.cout_enfant); set('sj-cap',r?.capacite_places); set('sj-notes',r?.notes);
+  closeOv('ov-sejour'); openOv('ov-sejour-form');
+}
+async function saveSejour(){
+  if(!v('sj-nom').trim()||!v('sj-debut')||!v('sj-fin')){ toast('Nom et dates obligatoires'); return; }
+  if(v('sj-fin')<v('sj-debut')){ toast('La fin précède le début'); return; }
+  const num=id=>v(id)===''?null:Number(v(id));
+  const obj={nom:v('sj-nom').trim(),date_debut:v('sj-debut'),date_fin:v('sj-fin'),lieu:v('sj-lieu'),
+    activites:[q('sj-act-tandem').checked&&'tandem',q('sj-act-cimgo').checked&&'cimgo'].filter(Boolean),
+    cout_personne:num('sj-cout')||0, cout_enfant:num('sj-cout-enf'), capacite_places:num('sj-cap'), notes:v('sj-notes')};
+  const res=editing.id?await sb.from('sejours').update(obj).eq('id',editing.id).select().single():await sb.from('sejours').insert(obj).select().single();
+  if(res.error){ toast('Erreur : '+res.error.message); return; }
+  await loadSejours(); closeOv('ov-sejour-form'); renderSejours(); toast('✅ Séjour enregistré');
+  if(!editing.id) openSejour(res.data.id);
+}
+async function deleteSejour(){
+  const sj=db.sejours.find(x=>x.id===currentSejourId); if(!sj) return;
+  if(!confirm('Supprimer définitivement ce séjour et toutes ses demandes ?\n'+sj.nom)) return;
+  const {error}=await sb.from('sejours').delete().eq('id',sj.id);
+  if(error){ toast('Erreur : '+error.message); return; }
+  await loadSejours(); closeOv('ov-sejour'); renderSejours(); toast('🗑 Séjour supprimé');
+}
+async function openSejour(id){
+  currentSejourId=id; await loadSejours(); sjMsgTab='sondage'; renderSejourDetail(); openOv('ov-sejour');
+}
+function renderSejourDetail(){
+  const sj=db.sejours.find(x=>x.id===currentSejourId); if(!sj) return;
+  q('sj-title').textContent='🏔 '+sj.nom;
+  const st=sjStats(sj), cap=sj.capacite_places||0, over=cap&&st.persRet>cap;
+  const dem=[...st.dem].sort((a,b)=>['retenu','confirme','interesse','non_retenu','decline'].indexOf(a.statut)-['retenu','confirme','interesse','non_retenu','decline'].indexOf(b.statut));
+  const rows=dem.map(x=>{ const b=db.beneficiaires.find(y=>y.id===x.beneficiaire_id); 
+    return `<tr><td><b>${b?s(b.prenom)+' '+s(b.nom):'?'}</b><br><small>${s(b?(b.tel||b.resp_tel||''):'')}</small></td>
+      <td>1 usager + ${x.nb_adultes} adulte(s) + ${x.nb_enfants} enfant(s)<br><b>${nbPers(x)} pers.</b></td>
+      <td>${s(x.referent)}${x.notes?'<br><small>'+s(x.notes)+'</small>':''}</td><td>${eur(coutDem(sj,x))}</td>
+      <td><select onchange="setDemStatut('${x.id}',this.value)" style="font-size:12px;padding:4px;border:2px solid var(--gray-m);border-radius:6px;font-family:inherit;font-weight:700">${Object.entries(DEM_STATUT).map(([k,l])=>`<option value="${k}" ${x.statut===k?'selected':''}>${l}</option>`).join('')}</select></td></tr>`;}).join('');
+  q('sj-body').innerHTML=`
+    <div class="fsec"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+      <div style="font-weight:700;font-size:13px">${fmtDateLong(sj.date_debut)} → ${fmtDateLong(sj.date_fin)}${sj.lieu?'<br>📍 '+s(sj.lieu):''}<br>${(sj.activites||[]).map(a=>ACT_LABEL[a]).join(' · ')||'—'} · <b>${eur(sj.cout_personne)}</b>/pers.${sj.cout_enfant!=null?' (enfant '+eur(sj.cout_enfant)+')':''}</div>
+      <div><label style="font-size:11px;font-weight:900;color:var(--gray);text-transform:uppercase">Étape</label><br>
+      <select onchange="setSejourStatut(this.value)" style="font-size:13px;padding:8px;border:2px solid var(--gray-m);border-radius:8px;font-family:inherit;font-weight:700">${Object.entries(SEJ_STATUT).map(([k,l])=>`<option value="${k}" ${sj.statut===k?'selected':''}>${l}</option>`).join('')}</select></div></div>
+      ${sj.notes?'<p style="font-size:12px;color:var(--gray);margin-top:8px">'+s(sj.notes)+'</p>':''}
+    </div>
+    <div class="fsec"><div class="fsec-t">Places</div>
+      <div style="font-weight:800;font-size:13px">${st.persRet} personne(s) retenues${cap?' sur '+cap+' places':''} · ${st.persInt} personne(s) au total dans les demandes</div>
+      ${cap?`<div class="sj-bar ${over?'over':''}"><i style="width:${Math.min(100,st.persRet/cap*100)}%"></i></div>`:''}
+      ${over?'<div class="alerte alerte-info" style="background:var(--red-l);color:var(--red)">⚠ Capacité dépassée de '+(st.persRet-cap)+' personne(s)</div>':''}
+    </div>
+    <div class="fsec"><div class="fsec-t">Demandes (${st.interesses})</div>
+      ${rows?`<div style="overflow-x:auto"><table class="sj-table"><tr><th>Usager</th><th>Composition</th><th>Gestes du quotidien</th><th>Coût</th><th>Décision</th></tr>${rows}</table></div>`:'<p style="font-size:13px;color:var(--gray);font-weight:600">Aucune demande pour l\'instant.</p>'}
+    </div>
+    <div class="fsec"><div class="fsec-t">Messages</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+        ${[['sondage','📝 Sondage (tous les usagers)'],['invitation','🎉 Invitation (retenus)'],['nonretenu','🙏 Non retenus']].map(([k,l])=>`<button class="canal-btn ${sjMsgTab===k?'active':''}" onclick="sjMsgTab='${k}';renderSejourDetail()">${l}</button>`).join('')}
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
+        <button class="canal-btn ${sjMsgCanal==='whatsapp'?'active':''}" onclick="sjMsgCanal='whatsapp';renderSejourDetail()">💬 WhatsApp</button>
+        <button class="canal-btn ${sjMsgCanal==='mail'?'active':''}" onclick="sjMsgCanal='mail';renderSejourDetail()">✉ Mail</button>
+        ${sjMsgTab==='sondage'?`<label style="font-size:12px;font-weight:700;margin-left:10px">Réponse avant le <input type="date" id="sj-deadline" value="${s(window._sjDl||'')}" onchange="window._sjDl=this.value;renderSejourDetail()"></label>`:''}
+      </div>
+      <div id="sj-msg-list"></div>
+    </div>`;
+  renderSjMsgList(sj);
+}
+async function setDemStatut(id,val){
+  const {error}=await sb.from('sejour_demandes').update({statut:val,updated_at:new Date().toISOString()}).eq('id',id);
+  if(error){ toast('Erreur : '+error.message); return; }
+  const x=db.sejDem.find(y=>y.id===id); if(x) x.statut=val; renderSejourDetail(); renderSejours();
+}
+async function setSejourStatut(val){
+  const sj=db.sejours.find(x=>x.id===currentSejourId); if(!sj||sj.statut===val){ return; }
+  const msg={selection:'Clore le sondage ? Les usagers ne pourront plus modifier leur demande.',sondage:'Rouvrir le sondage ?',confirme:'Marquer le séjour comme CONFIRMÉ ?',annule:'ANNULER ce séjour ? Il disparaîtra des pages usagers.'}[val];
+  if(!confirm(msg)){ renderSejourDetail(); return; }
+  const {error}=await sb.from('sejours').update({statut:val}).eq('id',sj.id);
+  if(error){ toast('Erreur : '+error.message); return; }
+  sj.statut=val; renderSejourDetail(); renderSejours(); toast('✅ Étape mise à jour');
+}
+function sjBase(){ return location.href.split('#')[0].split('?')[0].replace(/admin\.html$/,'inscription.html'); }
+function sjRecips(sj){
+  const bm=id=>db.beneficiaires.find(y=>y.id===id);
+  const mk=(b,x)=>({id:b.id,prenom:b.prenom||'',nom:(b.prenom||'')+' '+(b.nom||''),tel:b.tel||b.resp_tel||'',mail:b.mail||b.resp_mail||'',dem:x});
+  if(sjMsgTab==='sondage') return db.beneficiaires.map(b=>mk(b,db.sejDem.find(x=>x.sejour_id===sj.id&&x.beneficiaire_id===b.id)));
+  const stt=sjMsgTab==='invitation'?['retenu']:['non_retenu'];
+  return db.sejDem.filter(x=>x.sejour_id===sj.id&&stt.includes(x.statut)).map(x=>{const b=bm(x.beneficiaire_id); return b&&mk(b,x);}).filter(Boolean);
+}
+function sjMsg(sj,r){
+  const dl=window._sjDl, link=sjBase()+'?t=b&id='+r.id+(sjMsgTab==='sondage'&&dl?'&deadline='+dl:'');
+  const hello='Bonjour'+(r.prenom?' '+r.prenom:'')+',';
+  const per=`${fmtDate(sj.date_debut)} → ${fmtDate(sj.date_fin)}${sj.lieu?' · '+sj.lieu:''}`;
+  const cout=`${eur(sj.cout_personne)} par personne${sj.cout_enfant!=null?' ('+eur(sj.cout_enfant)+' par enfant)':''}`;
+  const acts=(sj.activites||[]).map(a=>a==='tandem'?'Tandem-flex':'CIMGO').join(' et ');
+  let t;
+  if(sjMsgTab==='sondage') t=`${hello}\n\nTHEO2 organise un séjour à la montagne : *${sj.nom}*\n📅 ${per}\n${acts?'🚴 '+acts+' + ':''}hébergement adapté sur place.\n💶 ${cout}\n\nVous pouvez venir en famille : il faut simplement qu'au moins une personne vous accompagne pour les gestes du quotidien.\n\nÇa vous intéresse ? Répondez (sans engagement) en indiquant qui vous accompagnerait :\n👉 ${link}${dl?'\nAvant le '+fmtDate(dl)+'.':''}\n\nMerci 🧡`;
+  else if(sjMsgTab==='invitation'){ const x=r.dem; t=`${hello}\n\nBonne nouvelle 🎉 votre demande est retenue pour le séjour *${sj.nom}* !\n📅 ${per}\n👥 ${nbPers(x)} personne(s) (${x.nb_adultes} adulte(s), ${x.nb_enfants} enfant(s) + l'usager)\n💶 Coût total : ${eur(coutDem(sj,x))}\n\nMerci de confirmer votre participation :\n👉 ${link}\n\nÀ très vite 🧡`; }
+  else t=`${hello}\n\nMerci pour votre intérêt pour le séjour *${sj.nom}*. Le nombre de places étant limité, nous ne pouvons malheureusement pas donner suite cette fois-ci.\n\nNous pensons à vous pour les prochains séjours et sorties 🧡\n\nL'équipe THEO2`;
+  return sjMsgCanal==='mail'?t.replace(/\*/g,''):t;
+}
+function renderSjMsgList(sj){
+  const box=q('sj-msg-list'); if(!box) return;
+  window._sjR=sjRecips(sj);
+  const mails=window._sjR.map(r=>r.mail).filter(Boolean);
+  if(!window._sjR.length){ box.innerHTML='<p style="font-size:13px;color:var(--gray);font-weight:600">Personne dans cette liste pour le moment.</p>'; return; }
+  box.innerHTML=(sjMsgTab==='nonretenu'?`<div style="margin-bottom:8px"><button class="btn btn-sm btn-green" onclick="sjBcc()" ${mails.length?'':'disabled'}>✉ Mail groupé (${mails.length} en CCI)</button></div>`:'')+
+   window._sjR.slice(0,80).map((r,i)=>{ const wa=sjMsgCanal==='whatsapp'&&waNumber(r.tel), ml=sjMsgCanal==='mail'&&r.mail;
+    return `<div class="dispo-row"><span style="flex:1;font-weight:700">${s(r.nom)} ${sjMsgTab==='sondage'&&r.dem?'<span class="badge badge-green">a répondu</span>':''}<br><small style="color:var(--gray);font-weight:600">${s(r.tel)}${r.mail?' · '+s(r.mail):''}</small></span>
+    <button class="btn btn-sm" onclick="sjCopy(${i})">📋 Message</button>${wa?`<button class="btn btn-sm btn-green" onclick="sjOpen(${i},'wa')">💬 WhatsApp</button>`:''}${ml?`<button class="btn btn-sm btn-green" onclick="sjOpen(${i},'mail')">✉ Mail</button>`:''}</div>`;}).join('');
+}
+const sjCur=()=>db.sejours.find(x=>x.id===currentSejourId);
+function sjCopy(i){ navigator.clipboard.writeText(sjMsg(sjCur(),window._sjR[i])).then(()=>toast('📋 Message copié')); }
+function sjSubj(){ return 'THEO2 — Séjour à la montagne'; }
+function sjOpen(i,how){ const r=window._sjR[i], sj=sjCur();
+  if(how==='wa') window.open('https://wa.me/'+waNumber(r.tel)+'?text='+encodeURIComponent(sjMsg(sj,r)),'_blank');
+  else window.open('mailto:'+encodeURIComponent(r.mail)+'?subject='+encodeURIComponent(sjSubj())+'&body='+encodeURIComponent(sjMsg(sj,r))); }
+function sjBcc(){ const m=window._sjR.map(r=>r.mail).filter(Boolean), sj=sjCur();
+  window.open('mailto:?bcc='+encodeURIComponent(m.join(','))+'&subject='+encodeURIComponent(sjSubj())+'&body='+encodeURIComponent(sjMsg(sj,{...window._sjR[0],prenom:'',id:window._sjR[0].id}))); }
 
 // ── ANNULATION URGENTE ──
 let annulRecips=[];
