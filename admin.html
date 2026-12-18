@@ -408,6 +408,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
       <div class="mtitle" id="sortie-modal-title">Sortie</div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-sm" id="sortie-valider-btn" style="display:none" onclick="validerSortie()">✅ Valider</button>
+        <button class="btn btn-sm btn-green" id="sortie-gcal-btn" style="display:none" onclick="addToGcal()">📆 Google Agenda</button>
         <button class="btn btn-sm btn-green" onclick="openSortieForm(currentSortieId)">✏ Modifier</button>
         <button class="btn btn-sm btn-danger" onclick="confirmDeleteSortie()">🗑 Supprimer</button>
         <button class="mclose" onclick="closeOv('ov-sortie')">✕</button>
@@ -830,6 +831,7 @@ async function openSortieDetail(id) {
   if(!s) return;
   q('sortie-modal-title').textContent = fmtDateLong(s.date_sortie) + (s.label?' — '+s.label:'');
   q('sortie-valider-btn').style.display = s.statut==='validable' ? 'inline-flex' : 'none';
+  updateGcalBtn(s);
 
   // Charger dispos et inscriptions
   const [dispos, inscrits] = await Promise.all([
@@ -906,13 +908,46 @@ async function confirmDeleteSortie() {
   toast('🗑 Sortie supprimée');
 }
 
+
+// ── GOOGLE AGENDA (ajout manuel, après validation) ──
+function updateGcalBtn(s){
+  const b=q('sortie-gcal-btn'); if(!b) return;
+  b.style.display = s.statut==='validee' ? 'inline-flex' : 'none';
+  b.textContent = s.gcal_event_id ? '📆 Déjà ajouté — rouvrir' : '📆 Google Agenda';
+}
+function gcalUrl(s){
+  const pad=n=>String(n).padStart(2,'0');
+  const ymd=s.date_sortie.replace(/-/g,'');
+  const m=((s.heure_rdv||'')+' '+(s.lieu||'')).match(/(\d{1,2})\s*[h:]\s*(\d{2})?/i);
+  let dates;
+  if(m){
+    const h=parseInt(m[1]),mi=parseInt(m[2]||'0'), e=Math.min(h+4,23);
+    dates=`${ymd}T${pad(h)}${pad(mi)}00/${ymd}T${pad(e)}${pad(mi)}00`;
+  } else {
+    const nx=new Date(s.date_sortie+'T12:00:00'); nx.setDate(nx.getDate()+1);
+    dates=ymd+'/'+nx.getFullYear()+pad(nx.getMonth()+1)+pad(nx.getDate());
+  }
+  const title='THEO2 — '+(s.label||'Sortie');
+  const det='Sortie THEO2'+(s.lieu?'\nRDV : '+s.lieu:'')+(s.heure_rdv?'\nHeure : '+s.heure_rdv:'');
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(title)+'&dates='+dates+'&ctz=Europe/Paris&src='+encodeURIComponent('membractif.theo2@gmail.com')+'&location='+encodeURIComponent(s.lieu||'')+'&details='+encodeURIComponent(det);
+}
+async function addToGcal(){
+  const s=db.sorties.find(x=>x.id===currentSortieId); if(!s||s.statut!=='validee') return;
+  window.open(gcalUrl(s),'_blank');
+  if(!s.gcal_event_id){
+    const {error}=await sb.from('sorties').update({gcal_event_id:'manuel'}).eq('id',s.id);
+    if(!error){ s.gcal_event_id='manuel'; updateGcalBtn(s); }
+  }
+}
+
 async function validerSortie() {
   if(!currentSortieId) return;
-  if(!confirm('Valider officiellement cette sortie ? Elle sera synchronisée avec Google Calendar.')) return;
+  if(!confirm('Valider officiellement cette sortie ? Tu pourras ensuite l\'ajouter à Google Agenda (bouton 📆).')) return;
   await sb.from('sorties').update({statut:'validee'}).eq('id',currentSortieId);
   const s = db.sorties.find(x=>x.id===currentSortieId);
   if(s) s.statut='validee';
   q('sortie-valider-btn').style.display='none';
+  if(s) updateGcalBtn(s);
   toast('✅ Sortie validée !');
   renderDashboard(); renderSorties();
 }
