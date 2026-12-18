@@ -480,7 +480,12 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
               <option value="">— choisir —</option>
             </select>
           </div>
-          <div class="f" style="grid-column:1/-1"><label>Intitulé</label><input type="text" id="sf-label" placeholder="Ex: Sortie vélo Brumath"></div>
+          <div class="f" style="grid-column:1/-1"><label>Intitulé</label>
+            <select id="sf-intitule" onchange="onIntituleChange()" style="font-size:13px;padding:8px 10px;border:2px solid var(--gray-m);border-radius:var(--rs);font-family:inherit;font-weight:600">
+              <option value="">— choisir —</option><option value="Sortie CIMGO">Sortie CIMGO</option><option value="Sortie Tandem-Flex">Sortie Tandem-Flex</option><option value="autre">Autre (à préciser)</option>
+            </select>
+            <input type="text" id="sf-label" placeholder="Précise l'intitulé (ex : sortie avec la MAS de …)" style="display:none;margin-top:6px">
+          </div>
           <div class="f"><label>Lieu</label><input type="text" id="sf-lieu"></div>
           <div class="f"><label>Heure RDV</label><input type="text" id="sf-heure" placeholder="9h00"></div>
         </div>
@@ -777,11 +782,11 @@ function renderDashboard() {
   const saisonActive = db.saisons.find(s=>s.active);
   const hero = q('saison-hero-wrap');
   if(saisonActive) {
-    const type = saisonActive.type === 'tandem' ? '❄️ Tandem-flex' : '☀️ CIMGO';
+    const type = saisonActive.type === 'tandem' ? '❄️ Tandem-flex' : saisonActive.type === 'cimgo' ? '☀️ CIMGO' : '🎯 Libre';
     hero.innerHTML = `<div class="saison-hero">
       <div><div class="saison-hero-title">${type} — ${saisonActive.nom}</div>
         <div class="saison-hero-sub">${fmtDate(saisonActive.date_debut)} → ${fmtDate(saisonActive.date_fin)} · ${saisonActive.nb_machines} machines</div></div>
-      <div class="saison-badge">${saisonActive.type==='tandem'?'Min. 1 pilote + 1 accomp.':'Min. 2 pilotes + 1 conducteur'}</div>
+      <div class="saison-badge">${saisonActive.type==='tandem'?'Min. 1 pilote + 1 accomp.':saisonActive.type==='cimgo'?'Min. 2 pilotes + 1 conducteur':'Min. 1 accompagnant'}</div>
     </div>`;
   } else {
     hero.innerHTML = '<div class="alerte alerte-info">⚙️ Aucune saison active — configurez une saison dans les paramètres.</div>';
@@ -818,7 +823,7 @@ function sortieCard(s) {
     annulee: '<span class="badge badge-red">Annulée</span>',
   };
   const saison = db.saisons.find(sa=>sa.id===s.saison_id);
-  const saisonBadge = saison ? `<span class="badge ${saison.type==='tandem'?'badge-blue':'badge-amber'}">${saison.type==='tandem'?'❄️ Tandem':'☀️ CIMGO'}</span>` : '';
+  const saisonBadge = `<span class="badge ${activiteOf(s)==='tandem'?'badge-blue':activiteOf(s)==='cimgo'?'badge-amber':'badge-gray'}">${ACT_LABEL[activiteOf(s)]}</span>${saison?`<span class="badge badge-gray">${saison.nom}</span>`:''}`;
   return `<div class="sortie-card ${s.statut}" onclick="openSortieDetail('${s.id}')">
     <div class="sortie-date">${fmtDateLong(s.date_sortie)}</div>
     <div class="sortie-label">${s.label||''}</div>
@@ -869,7 +874,7 @@ async function openSortieDetail(id) {
 
   // Dispos accompagnants
   const saison = db.saisons.find(sa=>sa.id===s.saison_id);
-  const aptRequise = saison?.type==='tandem' ? ['tandem'] : ['cimgo'];
+  const aptRequise = activiteOf(s)==='autre' ? ['tandem','cimgo'] : [activiteOf(s)];
   const listHtml = db.accompagnants.map(a=>{
     const on = !!dispoMap[a.id];
     const isPilote=(a.aptitudes||[]).some(ap=>aptRequise.includes(ap));
@@ -886,7 +891,7 @@ async function openSortieDetail(id) {
 
   // Inscrits
   renderInscrits(inscrits.data||[], id);
-  buildGroupes(dispos.data||[], inscrits.data||[], saison);
+  buildGroupes(dispos.data||[], inscrits.data||[], {type:activiteOf(s)});
   renderInsSearch();
   openOv('ov-sortie');
 }
@@ -903,19 +908,34 @@ async function toggleDispo(accId, sortieId, el) {
   await recalcStatut(sortieId);
 }
 
+
+// ── ACTIVITÉ & RÈGLES (l'activité de la sortie prime sur le type de saison) ──
+function activiteOf(s){
+  if(s && s.activite) return s.activite;
+  const sa=db.saisons.find(x=>x.id===(s&&s.saison_id));
+  return sa && (sa.type==='tandem'||sa.type==='cimgo') ? sa.type : 'autre';
+}
+function reglesOf(s){
+  const act=activiteOf(s), sa=db.saisons.find(x=>x.id===s.saison_id);
+  const base={tandem:{minP:1,minTot:1,cond:false},cimgo:{minP:2,minTot:1,cond:true},autre:{minP:0,minTot:1,cond:false}}[act];
+  if(sa && sa.type===act) return {apt:act,minP:sa.min_pilotes,minTot:sa.min_accompagnants,cond:!!sa.conducteur_requis};
+  return {apt:act==='autre'?null:act,...base};
+}
+function isPiloteFor(a,act){ return act==='autre' ? true : (a.aptitudes||[]).includes(act); }
+const ACT_LABEL={tandem:'❄️ Tandem-flex',cimgo:'☀️ CIMGO',autre:'🎯 Autre'};
+
 async function recalcStatut(sortieId) {
   const s = db.sorties.find(x=>x.id===sortieId);
   if(!s || s.statut==='validee' || s.statut==='annulee') return;
-  const saison = db.saisons.find(sa=>sa.id===s.saison_id);
-  if(!saison) return;
+  const R = reglesOf(s), act = activiteOf(s);
   const { data:dispos } = await sb.from('disponibilites').select('accompagnant_id').eq('sortie_id',sortieId).eq('disponible',true);
   const accIds = (dispos||[]).map(d=>d.accompagnant_id);
   const accDispos = db.accompagnants.filter(a=>accIds.includes(a.id));
-  const pilots = accDispos.filter(a=>(a.aptitudes||[]).includes(saison.type==='tandem'?'tandem':'cimgo'));
+  const pilots = accDispos.filter(a=>isPiloteFor(a,act));
   const cond = accDispos.filter(a=>(a.aptitudes||[]).includes('conducteur'));
-  const okPilotes = pilots.length>=saison.min_pilotes;
-  const okTotal = accDispos.length>=saison.min_accompagnants;
-  const okCond = !saison.conducteur_requis || cond.length>=1;
+  const okPilotes = pilots.length>=R.minP;
+  const okTotal = accDispos.length>=R.minTot;
+  const okCond = !R.cond || cond.length>=1;
   const newStatut = (okPilotes&&okTotal&&okCond) ? 'validable' : 'proposee';
   if(newStatut!==s.statut) {
     await sb.from('sorties').update({statut:newStatut}).eq('id',sortieId);
@@ -1045,7 +1065,7 @@ async function inscrire(refId, type) {
   // Recharger dispos pour groupes
   const { data:dispos } = await sb.from('disponibilites').select('*').eq('sortie_id',currentSortieId);
   const saison = db.saisons.find(sa=>sa.id===s.saison_id);
-  buildGroupes(dispos||[], newList||[], saison);
+  buildGroupes(dispos||[], newList||[], {type:activiteOf(s)});
 }
 
 function buildGroupes(dispos, inscrits, saison) {
@@ -1062,7 +1082,7 @@ function buildGroupes(dispos, inscrits, saison) {
     });
     html+='</div>';
     if(saison) {
-      const nbPilotes=accompDate.filter(a=>(a.aptitudes||[]).includes(saison.type)).length;
+      const nbPilotes=accompDate.filter(a=>isPiloteFor(a,saison.type)).length;
       const capacite=nbPilotes*2;
       html+=`<div class="alerte alerte-ok" style="margin-bottom:10px">🎯 Capacité : <strong>${capacite} bénéficiaires</strong> (${nbPilotes} pilote(s) × 2)</div>`;
     }
@@ -1104,16 +1124,25 @@ function openSortieForm(id=null) {
   q('sortie-form-title').textContent=r?`Modifier — ${fmtDate(r.date_sortie)}`:'Nouvelle sortie';
   q('sf-del').style.display=r?'inline-flex':'none';
   set('sf-date',r?.date_sortie); set('sf-saison',r?.saison_id);
-  set('sf-label',r?.label); set('sf-lieu',r?.lieu);
+  { const lab=r?.label||''; const std=['Sortie CIMGO','Sortie Tandem-Flex'].includes(lab);
+    set('sf-intitule', std?lab:(r?'autre':'')); set('sf-label', std?'':lab); onIntituleChange(); }
+  set('sf-lieu',r?.lieu);
   set('sf-heure',r?.heure_rdv); set('sf-notes',r?.notes);
   closeOv('ov-sortie');
   openOv('ov-sortie-form');
 }
 
+function onIntituleChange(){ q('sf-label').style.display = v('sf-intitule')==='autre' ? 'block' : 'none'; }
+
 async function saveSortie() {
+  const intit=v('sf-intitule');
+  if(!intit){ toast('Choisis un intitulé'); return; }
+  if(intit==='autre' && !v('sf-label').trim()){ toast('Précise l\'intitulé'); return; }
   const obj={
     date_sortie:v('sf-date'), saison_id:v('sf-saison')||null,
-    label:v('sf-label'), lieu:v('sf-lieu'),
+    label: intit==='autre' ? v('sf-label').trim() : intit,
+    activite: intit==='Sortie CIMGO' ? 'cimgo' : intit==='Sortie Tandem-Flex' ? 'tandem' : 'autre',
+    lieu:v('sf-lieu'),
     heure_rdv:v('sf-heure'), notes:v('sf-notes'),
   };
   if(!obj.date_sortie) return;
