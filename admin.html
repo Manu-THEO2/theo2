@@ -238,6 +238,8 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     </div>
     <button class="login-btn" onclick="doLogin()">Se connecter →</button>
     <div class="login-err" id="login-err">Email ou mot de passe incorrect</div>
+    <div style="text-align:center;margin-top:12px"><a href="#" onclick="forgotPwd();return false" style="font-size:13px;color:#E8630A;font-weight:700">Mot de passe oublié ?</a></div>
+    <div id="login-info" style="display:none;margin-top:10px;font-size:13px;color:#2e7d32;text-align:center"></div>
   </div>
 </div>
 
@@ -255,6 +257,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
   </div>
   <div class="nav-user">
     <span id="nav-email" style="display:none"></span>
+    <button class="logout-btn" onclick="openPwd()">🔑 Mot de passe</button>
     <button class="logout-btn" onclick="doLogout()">Déconnexion</button>
   </div>
 </nav>
@@ -483,6 +486,18 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 </div>
 
 <!-- MODAL FORM SEJOUR -->
+<div class="ov" id="ov-pwd">
+  <div class="modal" style="max-width:420px">
+    <div class="mhdr"><div class="mtitle" id="pwd-title">Choisir mon mot de passe</div><button class="mclose" id="pwd-x" onclick="closeOv('ov-pwd')">✕</button></div>
+    <div class="mbody">
+      <div class="f"><label>Nouveau mot de passe (8 caractères minimum)</label><input type="password" id="pwd-1" autocomplete="new-password"></div>
+      <div class="f" style="margin-top:10px"><label>Confirmer</label><input type="password" id="pwd-2" autocomplete="new-password"></div>
+      <div id="pwd-err" style="display:none;color:#c62828;font-size:13px;margin-top:10px"></div>
+      <button class="login-btn" style="margin-top:14px" id="pwd-btn" onclick="savePwd()">Enregistrer →</button>
+    </div>
+  </div>
+</div>
+
 <div class="ov" id="ov-sejour-form">
   <div class="modal">
     <div class="mhdr"><div class="mtitle" id="sj-form-title">Nouveau séjour</div><button class="mclose" onclick="closeOv('ov-sejour-form')">✕</button></div>
@@ -721,6 +736,8 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 <script>
 const SUPABASE_URL = 'https://xprcdvuztrwunajscrns.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_-cDZ2pa2eYlHD6oPc7bU1A_Kiw0XHGm';
+const AUTH_HASH = location.hash || '';
+const NEED_PWD = /type=(invite|recovery)/.test(AUTH_HASH);
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let db = { accompagnants:[], beneficiaires:[], institutions:[], associations:[], sorties:[], saisons:[] };
@@ -779,6 +796,36 @@ async function doLogout() {
 }
 
 q('login-password').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+
+// ── MOT DE PASSE ──
+let PWD_FORCED = false;
+function openPwd(forced){
+  PWD_FORCED = !!forced;
+  q('pwd-x').style.display = forced ? 'none' : '';
+  q('pwd-title').textContent = forced ? 'Choisis ton mot de passe' : 'Changer mon mot de passe';
+  q('pwd-1').value=''; q('pwd-2').value=''; q('pwd-err').style.display='none';
+  openOv('ov-pwd');
+}
+async function savePwd(){
+  const a=q('pwd-1').value, b=q('pwd-2').value, er=q('pwd-err');
+  er.style.display='block';
+  if(a.length<8){ er.textContent='8 caractères minimum.'; return; }
+  if(a!==b){ er.textContent='Les deux mots de passe sont différents.'; return; }
+  const btn=q('pwd-btn'); btn.disabled=true; btn.textContent='Enregistrement...';
+  const { error } = await sb.auth.updateUser({ password:a });
+  btn.disabled=false; btn.textContent='Enregistrer →';
+  if(error){ er.textContent='Erreur : '+error.message; return; }
+  er.style.display='none'; PWD_FORCED=false; closeOv('ov-pwd');
+  toast('Mot de passe enregistré ✓');
+}
+async function forgotPwd(){
+  const email=v('login-email'), info=q('login-info'), err=q('login-err');
+  err.style.display='none'; info.style.display='block';
+  if(!email){ info.style.color='#c62828'; info.textContent="Saisissez d'abord votre email ci-dessus."; return; }
+  const { error } = await sb.auth.resetPasswordForEmail(email,{ redirectTo:'https://manu-theo2.github.io/theo2/admin.html' });
+  if(error){ info.style.color='#c62828'; info.textContent='Erreur : '+error.message; return; }
+  info.style.color='#2e7d32'; info.textContent='Si cet email correspond à un compte, un lien de réinitialisation vient d\'être envoyé.';
+}
 
 // ── INIT ──
 async function initApp() {
@@ -1883,12 +1930,12 @@ function copyMsg() {
 // ── OVERLAYS ──
 function openOv(id) { q(id).classList.add('open'); }
 function closeOv(id) { q(id).classList.remove('open'); }
-document.querySelectorAll('.ov').forEach(o=>o.addEventListener('click',e=>{ if(e.target===o) closeOv(o.id); }));
+document.querySelectorAll('.ov').forEach(o=>o.addEventListener('click',e=>{ if(e.target===o && !(o.id==='ov-pwd'&&PWD_FORCED)) closeOv(o.id); }));
 
 // ── CHECK SESSION ──
 (async () => {
   const { data:{ session } } = await sb.auth.getSession();
-  if(session) { initApp(); }
+  if(session) { await initApp(); if(NEED_PWD) openPwd(true); }
 })();
 </script>
 </body>
