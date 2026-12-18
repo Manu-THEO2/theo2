@@ -218,6 +218,36 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .sj-table{width:100%;border-collapse:collapse;font-size:12.5px}.sj-table th{text-align:left;padding:6px 8px;font-size:11px;text-transform:uppercase;color:var(--gray);border-bottom:2px solid var(--gray-m)}
 .sj-table td{padding:7px 8px;border-bottom:1px solid var(--gray-m);vertical-align:top;font-weight:600}
 .sj-bar{height:12px;border-radius:8px;background:var(--gray-l);overflow:hidden;margin:6px 0}.sj-bar>i{display:block;height:100%;background:var(--green)}.sj-bar.over>i{background:var(--red)}
+
+/* RECAP TABLEAU */
+.view-toggle{display:inline-flex;gap:0;border:2px solid var(--gray-m);border-radius:20px;overflow:hidden}
+.view-toggle button{padding:6px 14px;font-size:12px;font-weight:800;border:none;background:var(--white);color:var(--gray);cursor:pointer;font-family:inherit}
+.view-toggle button.active{background:var(--orange);color:#fff}
+.recap-wrap{overflow-x:auto;background:var(--white);border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.06);padding:6px}
+table.recap{width:100%;border-collapse:collapse;font-size:13px;min-width:1000px}
+table.recap th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--gray);padding:8px 6px;border-bottom:2px solid var(--gray-m);white-space:nowrap}
+table.recap td{padding:4px 4px;border-bottom:1px solid var(--gray-l);vertical-align:middle}
+table.recap input,table.recap select,table.recap textarea{width:100%;font:inherit;font-size:13px;font-weight:600;padding:5px 6px;border:1.5px solid transparent;border-radius:8px;background:transparent;color:var(--dark);outline:none}
+table.recap input:hover,table.recap select:hover,table.recap textarea:hover{border-color:var(--gray-m)}
+table.recap input:focus,table.recap select:focus,table.recap textarea:focus{border-color:var(--orange);background:#fff}
+table.recap textarea{resize:vertical;min-height:30px}
+.recap-note{font-size:12px;color:var(--gray);font-weight:600;margin:8px 2px}
+.print-only{display:none}
+@media print{
+  @page{size:A4 landscape;margin:10mm}
+  body{background:#fff}
+  nav,.topbar,.fbar,#sorties-grid,.toast,.recap-note,.ov{display:none!important}
+  .panel{display:none!important}
+  #panel-sorties{display:block!important}
+  .print-only{display:block!important;margin:0 0 8px}
+  .print-only h1{font-size:18px;margin:0}
+  .print-only p{font-size:11px;margin:2px 0;color:#555}
+  .recap-wrap{box-shadow:none;overflow:visible;padding:0}
+  table.recap{min-width:0;font-size:10.5px}
+  table.recap input,table.recap select,table.recap textarea{border:none!important;padding:2px;appearance:none;-webkit-appearance:none;background:none!important;resize:none;overflow:visible}
+  table.recap tr{page-break-inside:avoid}
+  .content{padding:0!important}
+}
 </style>
 </head>
 <body>
@@ -287,6 +317,8 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     <h2>Gestion des <span>sorties</span></h2>
     <div class="topbar-r">
       <div class="chips" id="sorties-chips"></div>
+      <div class="view-toggle"><button id="vt-cartes" class="active" onclick="setSortiesView('cartes')">▦ Cartes</button><button id="vt-table" onclick="setSortiesView('table')">▤ Tableau</button></div>
+      <button class="btn" id="recap-print-btn" style="display:none" onclick="window.print()">🖨 Imprimer</button>
       <button class="add-btn" onclick="openSortieForm()">＋ Nouvelle sortie</button>
     </div>
   </div>
@@ -298,6 +330,11 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
   </div>
   <div class="sorties-grid" id="sorties-grid">
     <div class="loader"><div class="spinner"></div>Chargement...</div>
+  </div>
+  <div id="sorties-table" style="display:none">
+    <div class="print-only"><h1>THEO2 — Récapitulatif des sorties</h1><p id="recap-print-sub"></p></div>
+    <div class="recap-wrap" id="recap-wrap"></div>
+    <div class="recap-note">✏ Cliquez dans une case pour la modifier : l'enregistrement est automatique. Le statut ne se modifie pas ici (la validation reste manuelle, depuis la fiche de la sortie).</div>
   </div>
 </div>
 
@@ -789,7 +826,18 @@ async function doLogin() {
   initApp();
 }
 
+function showMe(user){
+  const em=(user.email||'').toLowerCase();
+  const me=(db.accompagnants||[]).find(a=>a.email&&String(a.email).toLowerCase()===em);
+  const el=q('nav-email');
+  el.textContent='👤 '+(me?((me.prenom||'')+' '+(me.nom||'')).trim()+' · ':'')+user.email;
+  el.title='Connecté en tant que '+user.email;
+  el.style.display='inline-block';
+  el.style.cssText+=';max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;background:var(--gray-l);padding:4px 10px;border-radius:20px';
+}
+
 async function doLogout() {
+  q('nav-email').textContent=''; q('nav-email').style.display='none';
   await sb.auth.signOut();
   q('app-screen').style.display='none';
   q('login-screen').style.display='flex';
@@ -832,8 +880,9 @@ async function initApp() {
   q('login-screen').style.display='none';
   q('app-screen').style.display='block';
   const { data:{ user } } = await sb.auth.getUser();
-  if(user) q('nav-email').textContent = user.email;
+  if(user) showMe(user);
   await loadAll();
+  if(user) showMe(user);
   renderDashboard();
   renderSorties();
   renderContacts();
@@ -963,8 +1012,70 @@ function renderSorties() {
   const validees=db.sorties.filter(s=>s.statut==='validee').length;
   const validables=db.sorties.filter(s=>s.statut==='validable').length;
   q('sorties-chips').innerHTML=`<div class="chip"><strong>${db.sorties.length}</strong> total</div><div class="chip"><strong>${validees}</strong> validées</div>${validables?`<div class="chip warn"><strong>${validables}</strong> à valider</div>`:''}`;
+  if(sortiesView==='table'){ renderRecap(list); return; }
   if(!list.length) { grid.innerHTML='<div class="empty"><div class="empty-icon">📅</div><p>Aucune sortie</p></div>'; return; }
   grid.innerHTML = list.map(s=>sortieCard(s)).join('');
+}
+
+// ── RÉCAP TABLEAU (éditable + imprimable) ──
+let sortiesView='cartes';
+function setSortiesView(v){
+  sortiesView=v;
+  q('vt-cartes').classList.toggle('active',v==='cartes'); q('vt-table').classList.toggle('active',v==='table');
+  q('sorties-grid').style.display = v==='cartes'?'':'none';
+  q('sorties-table').style.display = v==='table'?'block':'none';
+  q('recap-print-btn').style.display = v==='table'?'inline-flex':'none';
+  renderSorties();
+}
+const RC_STATUT={proposee:'Proposée',validable:'✨ Validable',validee:'✅ Validée',annulee:'Annulée'};
+function intituleOf(x){ return x.label==='Sortie CIMGO'||x.label==='Sortie Tandem-Flex' ? x.label : 'autre'; }
+const escH = val => String(val==null?'':val).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function renderRecap(list){
+  const list2=[...list].sort((a,b)=>String(a.date_sortie).localeCompare(String(b.date_sortie)));
+  const saisonOpts=cur=>'<option value="">—</option>'+db.saisons.map(sa=>`<option value="${sa.id}"${sa.id===cur?' selected':''}>${escH(sa.nom)}</option>`).join('');
+  const intOpts=cur=>['Sortie CIMGO','Sortie Tandem-Flex'].map(o=>`<option value="${o}"${cur===o?' selected':''}>${o}</option>`).join('')+`<option value="autre"${cur==='autre'?' selected':''}>Autre (à préciser)</option>`;
+  const com=db.accompagnants.filter(a=>(a.aptitudes||[]).includes('comite')), oth=db.accompagnants.filter(a=>!(a.aptitudes||[]).includes('comite'));
+  const rOpt=(a,cur)=>`<option value="${a.id}"${a.id===cur?' selected':''}>${escH(a.prenom)} ${escH(a.nom)}</option>`;
+  const respOpts=cur=>'<option value="">—</option>'+(com.length?'<optgroup label="Comité">'+com.map(a=>rOpt(a,cur)).join('')+'</optgroup>':'')+'<optgroup label="Autres">'+oth.map(a=>rOpt(a,cur)).join('')+'</optgroup>';
+  const rows=list2.map(x=>{
+    const it=intituleOf(x);
+    return `<tr>
+      <td style="width:128px"><input type="date" value="${x.date_sortie||''}" onchange="recapSave('${x.id}','date_sortie',this.value)"></td>
+      <td style="width:170px"><select onchange="recapIntitule('${x.id}',this)">${intOpts(it)}</select>
+        <input type="text" id="rc-lab-${x.id}" placeholder="Précise…" value="${it==='autre'?escH(x.label||''):''}" style="${it==='autre'?'':'display:none;'}margin-top:3px" onchange="recapSave('${x.id}','label',this.value)"></td>
+      <td style="width:150px"><select onchange="recapSave('${x.id}','saison_id',this.value)">${saisonOpts(x.saison_id)}</select></td>
+      <td><input type="text" value="${escH(x.lieu)}" onchange="recapSave('${x.id}','lieu',this.value)"></td>
+      <td style="width:80px"><input type="text" value="${escH(x.heure_rdv)}" placeholder="9h00" onchange="recapSave('${x.id}','heure_rdv',this.value)"></td>
+      <td style="width:160px"><select onchange="recapSave('${x.id}','responsable_id',this.value)">${respOpts(x.responsable_id)}</select></td>
+      <td style="width:92px;font-weight:800;font-size:12px;white-space:nowrap">${RC_STATUT[x.statut]||escH(x.statut)}</td>
+      <td style="min-width:150px"><textarea rows="1" onchange="recapSave('${x.id}','notes',this.value)">${escH(x.notes)}</textarea></td>
+    </tr>`;
+  }).join('');
+  q('recap-wrap').innerHTML = list2.length
+    ? `<table class="recap"><thead><tr><th>Date</th><th>Intitulé</th><th>Saison</th><th>Lieu</th><th>Heure RDV</th><th>Responsable</th><th>Statut</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<div class="empty"><div class="empty-icon">📅</div><p>Aucune sortie</p></div>';
+  const f={tous:'Toutes les sorties',proposee:'Sorties proposées',validable:'Sorties validables',validee:'Sorties validées'}[filterSorties]||'';
+  q('recap-print-sub').textContent = f+' — '+list2.length+' sortie'+(list2.length>1?'s':'')+' — imprimé le '+new Date().toLocaleDateString('fr-FR');
+}
+function recapIntitule(id,sel){
+  const lab=q('rc-lab-'+id);
+  if(sel.value==='autre'){ lab.style.display=''; lab.focus(); if(lab.value.trim()) recapSave(id,'label',lab.value); else toast("Précise l'intitulé"); }
+  else { lab.style.display='none'; recapSave(id,'intitule',sel.value); }
+}
+async function recapSave(id,field,value){
+  const x=db.sorties.find(r=>r.id===id); if(!x) return;
+  let patch={}, recalc=false, rerender=false;
+  if(field==='date_sortie'){ if(!value){ toast('La date est obligatoire'); renderSorties(); return; } patch.date_sortie=value; rerender=true; }
+  else if(field==='intitule'){ patch.label=value; patch.activite=value==='Sortie CIMGO'?'cimgo':'tandem'; recalc=true; rerender=true; }
+  else if(field==='label'){ value=value.trim(); if(!value){ toast("Précise l'intitulé"); return; } patch.label=value; patch.activite='autre'; recalc=true; rerender=true; }
+  else if(field==='saison_id'||field==='responsable_id'){ patch[field]=value||null; if(field==='saison_id') recalc=true; }
+  else patch[field]=value;
+  const { error } = await sb.from('sorties').update(patch).eq('id',id);
+  if(error){ toast('Erreur : '+error.message); renderSorties(); return; }
+  Object.assign(x,patch);
+  if(recalc) await recalcStatut(id);
+  if(rerender||recalc){ renderDashboard(); renderSorties(); refreshDiffSortieSelect(); }
+  toast('✅ Enregistré');
 }
 
 async function openSortieDetail(id) {
