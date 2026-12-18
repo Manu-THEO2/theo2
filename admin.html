@@ -390,6 +390,12 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
     <p style="font-size:12px;color:var(--gray);font-weight:600;margin-bottom:10px">Chaque accompagnant a son propre lien : il répond Oui / Non / Oui si nécessaire sans créer de compte. Le canal (WhatsApp / Mail) et la date limite choisis plus haut sont repris dans le message.</p>
     <div id="diff-acc-list"></div>
   </div>
+  <div class="section-card" id="diff-usr-card" style="display:none">
+    <div class="section-title">Liens personnels des usagers</div>
+    <p style="font-size:12px;color:var(--gray);font-weight:600;margin-bottom:10px">Chaque bénéficiaire ou institution a son lien d'inscription. Le message reprend les sorties « validable » / « validée », le canal et la date limite choisis plus haut.</p>
+    <input id="diff-usr-q" placeholder="🔍 Rechercher un nom…" oninput="renderDiffUsrList()" style="width:100%;padding:10px;border:2px solid var(--gray-m);border-radius:8px;font:inherit;margin-bottom:10px">
+    <div id="diff-usr-list"></div>
+  </div>
 </div>
 
 </div><!-- /content -->
@@ -1415,6 +1421,46 @@ function openAccMail(accId) {
   window.open('mailto:'+encodeURIComponent(a.mail)+'?subject='+encodeURIComponent('THEO2 — Demande de disponibilités')+'&body='+encodeURIComponent(accMsg(accId)));
 }
 
+
+// ── DIFFUSION USAGERS ──
+function usrLink(t,id){
+  const base=location.href.split('#')[0].split('?')[0].replace(/admin\.html$/,'inscription.html');
+  const dl=v('diff-deadline');
+  return base+'?t='+t+'&id='+id+(dl?'&deadline='+dl:'');
+}
+function usrList(){
+  const b=db.beneficiaires.map(x=>({t:'b',id:x.id,nom:(x.prenom||'')+' '+(x.nom||''),prenom:x.prenom||'',tel:x.tel||x.resp_tel||'',mail:x.mail||x.resp_mail||''}));
+  const i=db.institutions.map(x=>({t:'i',id:x.id,nom:x.nom||'',prenom:'',tel:x.ref_tel||'',mail:x.ref_mail||''}));
+  return b.concat(i);
+}
+function usrMsg(u){
+  const dates=db.sorties.filter(x=>x.statut==='validable'||x.statut==='validee');
+  const lines=dates.length?dates.map(d=>`  ☐ ${fmtDateLong(d.date_sortie)}${d.label?' — '+d.label:''}${d.lieu?' ('+d.lieu+')':''}`).join('\n'):'  [aucune sortie ouverte]';
+  const dl=v('diff-deadline'), link=usrLink(u.t,u.id), hello=u.t==='i'?'Bonjour,':('Bonjour'+(u.prenom?' '+u.prenom:'')+',');
+  const rep=dl?('\nInscription avant le '+fmtDate(dl)+'.'):'';
+  if(currentCanal==='whatsapp') return `${hello} 👋\n\nDe nouvelles sorties THEO2 sont ouvertes !\n\n📅 *Sorties proposées :*\n${lines}\n\nPour vous inscrire, un clic suffit :\n👉 ${link}${rep}\n\nÀ bientôt 🧡`;
+  return `${hello}\n\nDe nouvelles sorties THEO2 sont ouvertes :\n\n${lines}\n\nPour vous inscrire : ${link}${rep}\n\nÀ bientôt,\nL'équipe THEO2`;
+}
+function renderDiffUsrList(){
+  const card=q('diff-usr-card'); if(!card) return;
+  card.style.display=currentMsgType==='confirm'?'block':'none';
+  if(currentMsgType!=='confirm') return;
+  const sq=(v('diff-usr-q')||'').toLowerCase();
+  const list=usrList().filter(u=>u.nom.toLowerCase().includes(sq)).slice(0,60);
+  q('diff-usr-list').innerHTML=list.length?list.map(u=>{
+    const wa=currentCanal==='whatsapp'&&waNumber(u.tel), ml=currentCanal==='mail'&&u.mail;
+    return `<div class="dispo-row"><span style="flex:1;font-weight:700">${s(u.nom)} <small style="color:var(--gray)">${u.t==='i'?'🏢 institution':''}</small><br><small style="color:var(--gray);font-weight:600">${s(u.tel)}${u.mail?' · '+s(u.mail):''}</small></span>
+      <button class="btn btn-sm" onclick="copyUsr('${u.t}','${u.id}','msg')">📋 Message</button>
+      <button class="btn btn-sm" onclick="copyUsr('${u.t}','${u.id}','link')">🔗 Lien</button>
+      ${wa?`<button class="btn btn-sm btn-green" onclick="openUsr('${u.t}','${u.id}','wa')">💬 WhatsApp</button>`:''}
+      ${ml?`<button class="btn btn-sm btn-green" onclick="openUsr('${u.t}','${u.id}','mail')">✉ Mail</button>`:''}</div>`;}).join(''):'<p style="font-size:13px;color:var(--gray)">Aucun résultat</p>';
+}
+function findUsr(t,id){return usrList().find(u=>u.t===t&&u.id===id);}
+function copyUsr(t,id,what){const u=findUsr(t,id); if(!u) return; navigator.clipboard.writeText(what==='link'?usrLink(t,id):usrMsg(u)).then(()=>toast(what==='link'?'🔗 Lien copié':'📋 Message copié'));}
+function openUsr(t,id,how){const u=findUsr(t,id); if(!u) return;
+  if(how==='wa') window.open('https://wa.me/'+waNumber(u.tel)+'?text='+encodeURIComponent(usrMsg(u)),'_blank');
+  else window.open('mailto:'+encodeURIComponent(u.mail)+'?subject='+encodeURIComponent('THEO2 — Inscription aux sorties')+'&body='+encodeURIComponent(usrMsg(u)));}
+
 function generateMsg() {
   const lieu=v('diff-lieu')||'[lieu à préciser]', heure=v('diff-heure')||'[heure]';
   const contact2=v('diff-contact2')||'[votre contact]';
@@ -1434,6 +1480,7 @@ function generateMsg() {
   if(currentCanal==='mail') { q('mail-subj-preview').textContent=subj; q('mail-subj-row').style.display='block'; }
   else q('mail-subj-row').style.display='none';
   renderDiffAccList();
+  renderDiffUsrList();
 }
 
 function copyMsg() {
