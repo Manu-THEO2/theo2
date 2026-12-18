@@ -1,0 +1,33 @@
+# Keep-alive Supabase (THEO2)
+# Appelle l'API REST du projet Supabase THEO2 une fois par jour pour
+# empecher la mise en pause automatique (offre gratuite : 7 jours sans activite).
+# Meme principe que le workflow du depot mom-hub.
+
+name: Keep-alive Supabase
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Ping Supabase REST API
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping de la table saisons
+        run: |
+          URL="https://xprcdvuztrwunajscrns.supabase.co"
+          KEY="sb_publishable_-cDZ2pa2eYlHD6oPc7bU1A_Kiw0XHGm"
+          HTTP_CODE=$(curl -s -o response.json -w "%{http_code}" \
+            -H "apikey: $KEY" \
+            -H "Authorization: Bearer $KEY" \
+            "$URL/rest/v1/saisons?limit=1&select=id")
+          echo "Code HTTP : $HTTP_CODE"
+          cat response.json
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "Echec du ping (HTTP $HTTP_CODE)"
+            exit 1
+          fi
+          echo "Ping reussi - projet Supabase actif"
