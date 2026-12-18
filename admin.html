@@ -683,6 +683,7 @@ async function initApp() {
   if(user) q('nav-email').textContent = user.email;
   await loadAll();
   renderDashboard();
+  renderSorties();
   renderContacts();
 }
 
@@ -825,7 +826,8 @@ async function openSortieDetail(id) {
     sb.from('inscriptions').select('*').eq('sortie_id',id),
   ]);
   const dispoMap = {};
-  (dispos.data||[]).forEach(d=>{ dispoMap[d.accompagnant_id]=d.disponible; });
+  const repMap = {};
+  (dispos.data||[]).forEach(d=>{ dispoMap[d.accompagnant_id]=d.disponible; repMap[d.accompagnant_id]=d.reponse; });
 
   // Dispos accompagnants
   const saison = db.saisons.find(sa=>sa.id===s.saison_id);
@@ -838,6 +840,7 @@ async function openSortieDetail(id) {
     return `<div class="dispo-row">
       <span style="flex:1;font-weight:700">${s(a.prenom)} ${s(a.nom)}</span>
       ${badge}
+      ${(!on && repMap[a.id]==='si_necessaire') ? '<span class="badge badge-amber" style="font-size:10px" title="A répondu : oui si nécessaire">👍 si nécessaire</span>' : ''}
       <span class="toggle-pill ${on?'on':''}" onclick="toggleDispo('${a.id}','${id}',this)">✓</span>
     </div>`;
   }).join('');
@@ -854,9 +857,9 @@ async function toggleDispo(accId, sortieId, el) {
   const on = el.classList.toggle('on');
   const { data:existing } = await sb.from('disponibilites').select('id').eq('sortie_id',sortieId).eq('accompagnant_id',accId).single();
   if(existing) {
-    await sb.from('disponibilites').update({disponible:on}).eq('id',existing.id);
+    await sb.from('disponibilites').update({disponible:on, reponse:on?'oui':'non'}).eq('id',existing.id);
   } else {
-    await sb.from('disponibilites').insert({sortie_id:sortieId,accompagnant_id:accId,disponible:on});
+    await sb.from('disponibilites').insert({sortie_id:sortieId,accompagnant_id:accId,disponible:on,reponse:on?'oui':'non'});
   }
   // Recalculer statut validable
   await recalcStatut(sortieId);
