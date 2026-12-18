@@ -398,6 +398,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
       <div style="display:flex;gap:8px">
         <button class="btn btn-sm" id="sortie-valider-btn" style="display:none" onclick="validerSortie()">✅ Valider</button>
         <button class="btn btn-sm btn-green" onclick="openSortieForm(currentSortieId)">✏ Modifier</button>
+        <button class="btn btn-sm btn-danger" onclick="confirmDeleteSortie()">🗑 Supprimer</button>
         <button class="mclose" onclick="closeOv('ov-sortie')">✕</button>
       </div>
     </div>
@@ -785,7 +786,19 @@ function sortieCard(s) {
     <div class="sortie-label">${s.label||''}</div>
     <div class="sortie-meta">${statutBadge[s.statut]||''}${saisonBadge}</div>
     ${s.lieu?`<div class="sortie-capacite">📍 ${s.lieu}${s.heure_rdv?' à '+s.heure_rdv:''}</div>`:''}
+    <div class="sortie-actions">
+      <button class="btn btn-sm" onclick="event.stopPropagation();openSortieForm('${s.id}')">✏ Modifier</button>
+      <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();confirmDeleteSortieId('${s.id}')">🗑 Supprimer</button>
+    </div>
   </div>`;
+}
+
+async function confirmDeleteSortieId(id) {
+  if(!confirm('Supprimer cette sortie ?')) return;
+  await sb.from('sorties').delete().eq('id',id);
+  db.sorties = db.sorties.filter(x=>x.id!==id);
+  renderDashboard(); renderSorties();
+  toast('🗑 Sortie supprimée');
 }
 
 function renderSorties() {
@@ -868,6 +881,15 @@ async function recalcStatut(sortieId) {
     s.statut = newStatut;
     renderDashboard(); renderSorties();
   }
+}
+
+async function confirmDeleteSortie() {
+  if(!currentSortieId||!confirm('Supprimer cette sortie définitivement ?')) return;
+  await sb.from('sorties').delete().eq('id',currentSortieId);
+  db.sorties = db.sorties.filter(x=>x.id!==currentSortieId);
+  closeOv('ov-sortie');
+  renderDashboard(); renderSorties();
+  toast('🗑 Sortie supprimée');
 }
 
 async function validerSortie() {
