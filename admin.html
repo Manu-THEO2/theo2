@@ -190,7 +190,7 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .ov.open{display:flex}
 .modal{background:var(--white);border-radius:20px;width:100%;max-width:640px;max-height:92vh;overflow-y:auto;display:flex;flex-direction:column;box-shadow:0 24px 64px rgba(0,0,0,.2)}
 .modal.wide{max-width:760px}
-.mhdr{padding:18px 22px 0;display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid var(--orange-l);padding-bottom:14px;position:sticky;top:0;background:var(--white);z-index:10}
+.mhdr{padding:18px 22px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;border-bottom:2px solid var(--orange-l);padding-bottom:14px;position:sticky;top:0;background:var(--white);z-index:10}
 .mtitle{font-size:16px;font-weight:900}
 .mclose{width:30px;height:30px;border-radius:50%;border:2px solid var(--gray-m);background:transparent;cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center;color:var(--gray);font-weight:700;transition:all .2s}
 .mclose:hover{border-color:var(--orange);color:var(--orange)}
@@ -478,7 +478,7 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
     <h2>Événements <span>extra-sportifs</span></h2>
     <div class="topbar-r"><button class="add-btn" onclick="openEvtForm()">＋ Nouvel événement</button></div>
   </div>
-  <p style="font-size:13px;color:var(--gray);font-weight:600;margin-bottom:14px">Stand, présentation de l'association, soirée caritative… : une demande de bénévoles hors sorties. Tu choisis les créneaux, le nombre de bénévoles souhaité et les personnes à interroger ; chacun répond avec son lien personnel (oui / non / oui si nécessaire). La confirmation reste manuelle.</p>
+  <p style="font-size:13px;color:var(--gray);font-weight:600;margin-bottom:14px">Stand, présentation de l'association, soirée caritative… : une demande de bénévoles hors sorties. Tu proposes des plages horaires, le nombre de bénévoles souhaité et les personnes à interroger ; chacun répond avec son lien personnel : non, toute la plage, ou seulement certaines heures de la plage. La confirmation reste manuelle.</p>
   <div class="sorties-grid" id="evt-grid"></div>
 </div>
 
@@ -739,8 +739,8 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
 <div class="ov" id="ov-evt">
   <div class="modal wide">
     <div class="mhdr">
-      <div class="mtitle" id="evt-title">Événement</div>
-      <div style="display:flex;gap:8px">
+      <div class="mtitle" id="evt-title" style="min-width:0;flex:1 1 160px">Événement</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
         <button class="btn btn-sm btn-green" onclick="openEvtForm(currentEvtId)">✏ Modifier</button>
         <button class="btn btn-sm btn-danger" onclick="deleteEvt()">🗑 Supprimer</button>
         <button class="mclose" onclick="closeOv('ov-evt')">✕</button>
