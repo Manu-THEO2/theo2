@@ -54,13 +54,17 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .logout-btn:hover{border-color:var(--orange);color:var(--orange)}
 
 
-.evt-cr{display:grid;grid-template-columns:1.3fr .8fr .8fr 1.5fr .7fr auto;gap:8px;align-items:end;padding:8px;border:2px solid var(--gray-m);border-radius:10px;margin-bottom:8px}
+.evt-cr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;padding:8px;border:2px solid var(--gray-m);border-radius:10px;margin-bottom:8px}
 .evt-cr .f{min-width:0}.evt-cr .f input{width:100%;min-width:0}
 .evt-inv{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 10px;font-size:13px;font-weight:700}
 .evt-inv label{display:flex;gap:6px;align-items:center;cursor:pointer}
 .evt-cov{margin:8px 0;border:2px solid var(--gray-m);border-radius:10px;padding:6px 8px;background:#fff}
-.evt-cov-r{display:grid;grid-template-columns:96px 1fr 70px;gap:6px 8px;align-items:center;padding:3px 0;font-size:12px;font-weight:700}
+.evt-cov-r{display:grid;grid-template-columns:118px 1fr 78px;gap:6px 8px;align-items:center;padding:3px 0;font-size:12px;font-weight:700}
 .evt-cov-h{white-space:nowrap}
+.evt-cr .f.w{grid-column:span 2}
+.evt-cr>button{justify-self:end}
+.evt-cov.m .evt-cov-r{grid-template-columns:178px 1fr 78px}
+@media(max-width:700px){.evt-cov.m .evt-cov-r{grid-template-columns:1fr 78px}.evt-cov.m .evt-cov-h{grid-column:1/-1}.evt-cov.m .evt-cov-bar{grid-column:1}}
 .evt-cov-bar{display:flex;height:12px;background:var(--gray-l,#eee);border-radius:6px;overflow:hidden}
 .evt-cov-bar i{display:block;height:100%}
 .evt-cov-bar i.ok{background:var(--green)}.evt-cov-bar i.ko{background:var(--orange)}.evt-cov-bar i.sn{background:#F5C242}
@@ -2281,7 +2285,10 @@ const evtCren=id=>db.evtCren.filter(c=>c.evenement_id===id);
 const evtInvitees=id=>{ const ids=new Set(db.evtInv.filter(i=>i.evenement_id===id).map(i=>i.accompagnant_id)); return db.accompagnants.filter(a=>ids.has(a.id)); };
 const accName=a=>((a.prenom||'')+' '+(a.nom||'')).trim();
 const evtRep=(cid,aid)=>{ const r=db.evtRep.find(x=>x.creneau_id===cid&&x.accompagnant_id===aid); return r?r.reponse:''; };
-function crLabel(c){ const h=c.heure_debut?(fmtH(c.heure_debut)+(c.heure_fin?'–'+fmtH(c.heure_fin):'')):''; return fmtDateLong(c.date)+(h?', '+h:'')+(c.libelle?' ('+c.libelle+')':''); }
+const evtMulti=c=>!!(c.date_fin&&c.date_fin!==c.date);
+function crLabel(c){
+  if(evtMulti(c)) return fmtDateLong(c.date)+(c.heure_debut?' '+fmtH(c.heure_debut):'')+' → '+fmtDateLong(c.date_fin)+(c.heure_fin?' '+fmtH(c.heure_fin):'')+(c.libelle?' ('+c.libelle+')':'');
+  const h=c.heure_debut?(fmtH(c.heure_debut)+(c.heure_fin?'–'+fmtH(c.heure_fin):'')):''; return fmtDateLong(c.date)+(h?', '+h:'')+(c.libelle?' ('+c.libelle+')':''); }
 function evtGroups(c,inv){
   const g={oui:[],si_necessaire:[],partiel:[],non:[],sans:[]};
   inv.forEach(a=>{ const r=evtRep(c.id,a.id); (g[r]||g.sans).push(a); });
@@ -2289,20 +2296,26 @@ function evtGroups(c,inv){
 }
 const tmin=t=>{ const m=/^(\d{1,2}):(\d{2})/.exec(t||''); return m?(+m[1])*60+(+m[2]):null; };
 const minH=n=>String(Math.floor(n/60)).padStart(2,'0')+'h'+String(n%60).padStart(2,'0');
-const evtHasHours=c=>tmin(c.heure_debut)!==null&&tmin(c.heure_fin)!==null&&tmin(c.heure_fin)>tmin(c.heure_debut);
-// intervalles de disponibilité d'un bénévole sur une plage (limités à la plage)
+const dayN=d=>{ const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||''); return m?Math.round(Date.UTC(+m[1],+m[2]-1,+m[3])/864e5):null; };
+const crStart=c=>{ const t=tmin(c.heure_debut), d=dayN(c.date); return (t===null||d===null)?null:d*1440+t; };
+const crEnd=c=>{ const t=tmin(c.heure_fin), d=dayN(c.date_fin||c.date); return (t===null||d===null)?null:d*1440+t; };
+const evtHasHours=c=>crStart(c)!==null&&crEnd(c)!==null&&crEnd(c)>crStart(c);
+const isoMin=x=>{ const m=/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(x||''); return m?dayN(m[1])*1440+tmin(m[2]):null; };
+const DOWS=['dim.','lun.','mar.','mer.','jeu.','ven.','sam.'];
+const absLbl=(n,c)=>(evtMulti(c)?DOWS[new Date(Math.floor(n/1440)*864e5).getUTCDay()]+' ':'')+minH(n%1440);
+// intervalles de disponibilité d'un bénévole sur une plage (limités à la plage), en minutes absolues
 function evtIntervals(c,aid){
-  const r=evtRep(c.id,aid), a0=tmin(c.heure_debut), b0=tmin(c.heure_fin);
+  const r=evtRep(c.id,aid), a0=crStart(c), b0=crEnd(c);
   if(r==='oui') return [{a:a0,b:b0,soft:false}];
   if(r==='si_necessaire') return [{a:a0,b:b0,soft:true}];
   if(r==='partiel') return db.evtDisp.filter(d=>d.creneau_id===c.id&&d.accompagnant_id===aid)
-    .map(d=>({a:Math.max(a0,tmin(d.heure_debut)),b:Math.min(b0,tmin(d.heure_fin)),soft:!!d.si_necessaire})).filter(x=>x.b>x.a);
+    .map(d=>({a:Math.max(a0,isoMin(d.debut)),b:Math.min(b0,isoMin(d.fin)),soft:!!d.si_necessaire})).filter(x=>x.b>x.a);
   return [];
 }
 // couverture par tranche : [{a,b,hard:[acc],soft:[acc]}] (null si la plage n'a pas d'horaires)
 function evtCoverage(c,inv){
   if(!evtHasHours(c)) return null;
-  const a0=tmin(c.heure_debut), b0=tmin(c.heure_fin);
+  const a0=crStart(c), b0=crEnd(c);
   const iv=inv.map(a=>({a,iv:evtIntervals(c,a.id)}));
   const pts=new Set([a0,b0]); iv.forEach(x=>x.iv.forEach(i=>{pts.add(i.a);pts.add(i.b);}));
   const P=[...pts].sort((x,y)=>x-y), segs=[];
@@ -2321,7 +2334,7 @@ function evtMinCover(c,inv){
   return evtGroups(c,inv).oui.length;
 }
 function evtPartielTxt(c,a){
-  return db.evtDisp.filter(d=>d.creneau_id===c.id&&d.accompagnant_id===a.id).map(d=>fmtH(d.heure_debut)+'–'+fmtH(d.heure_fin)+(d.si_necessaire?' 👍':'')).join(', ');
+  return db.evtDisp.filter(d=>d.creneau_id===c.id&&d.accompagnant_id===a.id).map(d=>absLbl(isoMin(d.debut),c)+'–'+absLbl(isoMin(d.fin),c)+(d.si_necessaire?' 👍':'')).join(', ');
 }
 function evtLink(accId,evtId){
   const base=location.href.split('#')[0].split('?')[0].replace(/admin\.html$/,'evenement.html');
@@ -2336,8 +2349,8 @@ function renderEvenements(){
   list.sort((a,b)=>{ const pa=a.last<today, pb=b.last<today; if(pa!==pb) return pa?1:-1; return pa? b.first.localeCompare(a.first) : a.first.localeCompare(b.first); });
   g.innerHTML=list.map(({e,cr,last})=>{
     const inv=evtInvitees(e.id), past=last<today;
-    const lines=cr.map(c=>{ const gr=evtGroups(c,inv), n=evtMinCover(c,inv), want=c.nb_souhaite, ok=n>=want, nb=gr.oui.length+gr.si_necessaire.length+gr.partiel.length;
-      return `<div style="font-size:12px;font-weight:700;margin-top:4px">${escH(crLabel(c))} — <span style="color:${ok?'var(--green-d)':'var(--orange-d)'}">${n}/${want} ✔</span> <span style="color:var(--gray)">(${nb} dispo${nb>1?'s':''})</span></div>`; }).join('');
+    const lines=cr.map(c=>{ const gr=evtGroups(c,inv), n=evtMinCover(c,inv), want=c.nb_souhaite, all=!want, ok=all?n>0:n>=want, nb=gr.oui.length+gr.si_necessaire.length+gr.partiel.length;
+      return `<div style="font-size:12px;font-weight:700;margin-top:4px">${escH(crLabel(c))} — <span style="color:${ok?'var(--green-d)':'var(--orange-d)'}">${all?nb+' dispo'+(nb>1?'s':'')+' sur '+inv.length:n+'/'+want+' ✔'}</span>${all?'':` <span style="color:var(--gray)">(${nb} dispo${nb>1?'s':''})</span>`}</div>`; }).join('');
     return `<div class="sortie-card ${e.statut==='confirme'?'validee':e.statut==='ouvert'?'validable':'proposee'}" style="${e.statut==='annule'||past?'opacity:.65':''}" onclick="openEvt('${e.id}')">
       <div class="sortie-date">🎪 ${escH(e.titre)}</div>
       <div class="sortie-meta"><span class="badge badge-orange">${EVT_STATUT[e.statut]||e.statut}</span>${past?'<span class="badge badge-gray">Passé</span>':''}${respName(e)?`<span class="badge badge-gray">👤 ${escH(respName(e))}</span>`:''}${e.piece_jointe_path?'<span class="badge badge-gray">📎 pièce jointe</span>':''}</div>
@@ -2351,12 +2364,14 @@ function renderEvenements(){
 function addEvtCren(c){
   const d=document.createElement('div'); d.className='evt-cr'; if(c&&c.id) d.dataset.id=c.id;
   d.innerHTML=`<div class="f"><label>Date</label><input type="date" class="cd"></div>
+    <div class="f"><label>Jusqu'au (si ça dépasse minuit)</label><input type="date" class="cf"></div>
     <div class="f"><label>Début</label><input type="time" class="ch1"></div>
     <div class="f"><label>Fin</label><input type="time" class="ch2"></div>
     <div class="f w"><label>Libellé (facultatif)</label><input type="text" class="cl" placeholder="Ex : montage, tenue du stand"></div>
-    <div class="f"><label>Bénévoles</label><input type="number" class="cn" min="0" value="1"></div>
+    <div class="f"><label>Bénévoles</label><input type="number" class="cn" min="1" value="1"><label style="font-weight:700;font-size:12px;display:flex;gap:4px;align-items:center;margin-top:4px;text-transform:none"><input type="checkbox" class="ct" onchange="this.closest('.evt-cr').querySelector('.cn').disabled=this.checked"> Tout le monde</label></div>
     <button class="btn btn-sm btn-danger" type="button" title="Retirer cette plage" onclick="this.closest('.evt-cr').remove()">✕</button>`;
   if(c){ d.querySelector('.cd').value=c.date||''; d.querySelector('.ch1').value=(c.heure_debut||'').slice(0,5); d.querySelector('.ch2').value=(c.heure_fin||'').slice(0,5); d.querySelector('.cl').value=c.libelle||''; d.querySelector('.cn').value=c.nb_souhaite==null?1:c.nb_souhaite; }
+  if(c){ d.querySelector('.cf').value=(c.date_fin&&c.date_fin!==c.date)?c.date_fin:''; if(Number(c.nb_souhaite)===0){ d.querySelector('.ct').checked=true; d.querySelector('.cn').disabled=true; d.querySelector('.cn').value=1; } }
   q('evt-cren').appendChild(d);
 }
 function evtInvCount(){ q('evt-inv-count').textContent=document.querySelectorAll('#evt-inv input:checked').length+' sélectionné(s)'; }
@@ -2378,13 +2393,18 @@ function openEvtForm(id=null){
   evtFileRemove=false; q('evt-file').value=''; evtFileCur(e);
   evtInvCount(); closeOv('ov-evt'); openOv('ov-evt-form');
 }
-async function saveEvt(){
+let _evtSaving=false;
+async function saveEvt(){ if(_evtSaving) return; _evtSaving=true; const b=document.querySelector('#ov-evt-form .btn-orange, #ov-evt-form .btn-primary'); if(b) b.disabled=true; try{ await _saveEvt(); } finally{ _evtSaving=false; if(b) b.disabled=false; } }
+async function _saveEvt(){
   const titre=v('evt-titre').trim(); if(!titre){ toast("L'intitulé est obligatoire"); return; }
-  const rows=[...document.querySelectorAll('#evt-cren .evt-cr')].map(r=>({id:r.dataset.id||null, date:r.querySelector('.cd').value,
+  const rows=[...document.querySelectorAll('#evt-cren .evt-cr')].map(r=>{ const d=r.querySelector('.cd').value, f=r.querySelector('.cf').value;
+    return {id:r.dataset.id||null, date:d, date_fin:(f&&f!==d)?f:null,
     heure_debut:r.querySelector('.ch1').value||null, heure_fin:r.querySelector('.ch2').value||null, libelle:r.querySelector('.cl').value.trim()||null,
-    nb_souhaite:Math.max(0,parseInt(r.querySelector('.cn').value)||0)}));
+    nb_souhaite:r.querySelector('.ct').checked?0:Math.max(1,parseInt(r.querySelector('.cn').value)||1)}; });
   if(!rows.length||rows.some(r=>!r.date)){ toast('Ajoute au moins une plage, avec une date'); return; }
-  if(rows.some(r=>r.heure_debut&&r.heure_fin&&r.heure_fin<=r.heure_debut)){ toast("Une plage finit avant son début"); return; }
+  if(rows.some(r=>r.date_fin&&r.date_fin<r.date)){ toast("Une plage finit avant son début (date de fin)"); return; }
+  if(rows.some(r=>r.date_fin&&!(r.heure_debut&&r.heure_fin))){ toast("Une plage sur plusieurs jours doit avoir une heure de début et une heure de fin"); return; }
+  if(rows.some(r=>r.heure_debut&&r.heure_fin&&!r.date_fin&&r.heure_fin<=r.heure_debut)){ toast("Une plage finit avant son début. Si elle passe minuit, renseigne « Jusqu'au »."); return; }
   const file=q('evt-file').files[0];
   if(file){ if(file.size>10*1024*1024){ toast('Fichier trop lourd (10 Mo maximum)'); return; } if(!/^(image\/(png|jpeg|webp)|application\/pdf)$/.test(file.type)){ toast('Format accepté : image (PNG, JPG, WebP) ou PDF'); return; } }
   const wanted=[...document.querySelectorAll('#evt-inv input:checked')].map(cb=>cb.value);
@@ -2407,7 +2427,7 @@ async function saveEvt(){
     if(del.length){ const r=await sb.from('evenement_creneaux').delete().in('id',del); if(r.error){ toast('Erreur : '+r.error.message); return; } }
   }
   for(const r of rows){
-    const o={evenement_id:id,date:r.date,heure_debut:r.heure_debut,heure_fin:r.heure_fin,libelle:r.libelle,nb_souhaite:r.nb_souhaite};
+    const o={evenement_id:id,date:r.date,date_fin:r.date_fin,heure_debut:r.heure_debut,heure_fin:r.heure_fin,libelle:r.libelle,nb_souhaite:r.nb_souhaite};
     const x=r.id?await sb.from('evenement_creneaux').update(o).eq('id',r.id):await sb.from('evenement_creneaux').insert(o);
     if(x.error){ toast('Erreur créneau : '+x.error.message); return; }
   }
@@ -2467,13 +2487,13 @@ function renderEvtDetail(){
   q('evt-title').textContent='🎪 '+e.titre;
   const inv=evtInvitees(e.id), crs=evtCren(e.id);
   const nom=l=>l.length?l.map(a=>escH(accName(a))).join(', '):'—';
-  const blocs=crs.map(c=>{ const g=evtGroups(c,inv), want=c.nb_souhaite, cov=evtCoverage(c,inv), n=evtMinCover(c,inv), miss=Math.max(0,want-n);
-    const maxv=Math.max(want,1,...(cov||[]).map(s=>s.hard.length+s.soft.length));
-    const covHtml=cov?`<div class="evt-cov">${cov.map(sg=>{ const h=sg.hard.length, so=sg.soft.length, ok=h>=want, tip=[...sg.hard.map(accName),...sg.soft.map(x=>accName(x)+' (si nécessaire)')].join(', ');
-      return `<div class="evt-cov-r" title="${escH(tip)}"><span class="evt-cov-h">${minH(sg.a)}–${minH(sg.b)}</span><span class="evt-cov-bar"><i class="${ok?'ok':'ko'}" style="width:${h/maxv*100}%"></i><i class="sn" style="width:${so/maxv*100}%"></i></span><span class="evt-cov-n ${ok?'ok':'ko'}">${h}/${want}${so?` <small>(+${so} 👍)</small>`:''}</span><span class="evt-cov-w">${tip?escH(tip):'personne'}</span></div>`; }).join('')}</div>`:'';
+  const blocs=crs.map(c=>{ const g=evtGroups(c,inv), want=c.nb_souhaite, all=!want, tgt=all?inv.length:want, cov=evtCoverage(c,inv), n=evtMinCover(c,inv), miss=all?0:Math.max(0,want-n);
+    const maxv=Math.max(tgt,1,...(cov||[]).map(s=>s.hard.length+s.soft.length));
+    const covHtml=cov?`<div class="evt-cov${evtMulti(c)?' m':''}">${cov.map(sg=>{ const h=sg.hard.length, so=sg.soft.length, ok=all?h>0:h>=want, tip=[...sg.hard.map(accName),...sg.soft.map(x=>accName(x)+' (si nécessaire)')].join(', ');
+      return `<div class="evt-cov-r" title="${escH(tip)}"><span class="evt-cov-h">${absLbl(sg.a,c)}–${absLbl(sg.b,c)}</span><span class="evt-cov-bar"><i class="${ok?'ok':'ko'}" style="width:${h/maxv*100}%"></i><i class="sn" style="width:${so/maxv*100}%"></i></span><span class="evt-cov-n ${ok?'ok':'ko'}">${h}/${tgt}${so?` <small>(+${so} 👍)</small>`:''}</span><span class="evt-cov-w">${tip?escH(tip):'personne'}</span></div>`; }).join('')}</div>`:'';
     const part=g.partiel.length?g.partiel.map(a=>escH(accName(a))+' <small>('+escH(evtPartielTxt(c,a))+')</small>').join(', '):'—';
     return `<div class="fsec"><div class="fsec-t">${escH(crLabel(c))}</div>
-      <div class="chips"><span class="chip ${miss?'warn':''}"><strong>${n}</strong> / ${want} souhaité(s) sur toute la plage${miss?' — il en manque '+miss:' — complet'}</span><span class="chip">🕒 ${g.partiel.length} partiel</span><span class="chip">👍 ${g.si_necessaire.length} si nécessaire</span><span class="chip">✘ ${g.non.length} non</span><span class="chip">⏳ ${g.sans.length} sans réponse</span></div>
+      <div class="chips"><span class="chip ${miss?'warn':''}">${all?`<strong>${g.oui.length+g.si_necessaire.length+g.partiel.length}</strong> disponible(s) sur ${inv.length} invités — objectif : tout le monde`:`<strong>${n}</strong> / ${want} souhaité(s) sur toute la plage${miss?' — il en manque '+miss:' — complet'}`}</span><span class="chip">🕒 ${g.partiel.length} partiel</span><span class="chip">👍 ${g.si_necessaire.length} si nécessaire</span><span class="chip">✘ ${g.non.length} non</span><span class="chip">⏳ ${g.sans.length} sans réponse</span></div>
       ${covHtml}
       <div class="evt-names"><b>✔ Toute la plage :</b> ${nom(g.oui)}<br><b>🕒 Certaines heures :</b> ${part}<br><b>👍 Toute la plage si nécessaire :</b> ${nom(g.si_necessaire)}<br><b>✘ Non :</b> ${nom(g.non)}<br><b>⏳ Sans réponse :</b> ${nom(g.sans)}</div></div>`; }).join('');
   const recips=evtMsgMode==='relance'?inv.filter(a=>crs.some(c=>!evtRep(c.id,a.id))):inv;

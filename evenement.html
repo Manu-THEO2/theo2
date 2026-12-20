@@ -147,6 +147,13 @@ function fmtDateLong(val){
 }
 const fmtH = h => h ? String(h).slice(0,5).replace(':','h') : '';
 function horaire(c){ return c.heure_debut ? fmtH(c.heure_debut)+(c.heure_fin?' – '+fmtH(c.heure_fin):'') : ''; }
+const multi = c => !!(c.date_fin && c.date_fin!==c.date);
+function plageTitre(c){
+  if(multi(c)) return `${fmtDateLong(c.date)}${c.heure_debut?' '+fmtH(c.heure_debut):''} → ${fmtDateLong(c.date_fin)}${c.heure_fin?' '+fmtH(c.heure_fin):''}`;
+  return fmtDateLong(c.date)+(horaire(c)?' · 🕒 '+horaire(c):'');
+}
+const isoStart = c => c.date+'T'+hh(c.heure_debut);
+const isoEnd = c => (c.date_fin||c.date)+'T'+hh(c.heure_fin);
 function fileUrl(path){ return SUPABASE_URL+'/storage/v1/object/public/evenements/'+path.split('/').map(encodeURIComponent).join('/'); }
 
 async function init(){
@@ -162,7 +169,7 @@ async function init(){
 }
 
 const hh = t => String(t||'').slice(0,5);
-const hasHours = c => /^\d{1,2}:\d{2}/.test(c.heure_debut||'') && /^\d{1,2}:\d{2}/.test(c.heure_fin||'') && hh(c.heure_fin) > hh(c.heure_debut);
+const hasHours = c => /^\d{1,2}:\d{2}/.test(c.heure_debut||'') && /^\d{1,2}:\d{2}/.test(c.heure_fin||'') && isoEnd(c) > isoStart(c);
 let ans = {};
 function buildAns(){
   ans = {};
@@ -172,16 +179,17 @@ function buildAns(){
     if(r.reponse==='non') ans[c.id]={choice:'non',sn:false,rows:[]};
     else if(r.reponse==='oui') ans[c.id]={choice:'oui',sn:false,rows:[]};
     else if(r.reponse==='si_necessaire') ans[c.id]={choice:'oui',sn:true,rows:[]};
-    else ans[c.id]={choice:'partiel',sn:false,rows:(r.dispos||[]).map(d=>({d:d.debut,f:d.fin,sn:!!d.si_necessaire}))};
+    else ans[c.id]={choice:'partiel',sn:false,rows:(r.dispos||[]).map(d=>({d:multi(c)?d.debut:d.debut.slice(11,16),f:multi(c)?d.fin:d.fin.slice(11,16),sn:!!d.si_necessaire}))};
   });
 }
 function setChoice(ci,v){
   const c=cren[ci], a=ans[c.id]; a.choice=v;
-  if(v==='partiel' && !a.rows.length) a.rows.push({d:hh(c.heure_debut), f:hh(c.heure_fin), sn:false});
+  if(v==='partiel' && !a.rows.length) a.rows.push(newRow(c));
   render();
 }
 function setSn(ci,v){ ans[cren[ci].id].sn=v; }
-function addRow(ci){ const c=cren[ci]; ans[c.id].rows.push({d:hh(c.heure_debut), f:hh(c.heure_fin), sn:false}); render(); }
+const newRow = c => multi(c) ? {d:isoStart(c), f:isoEnd(c), sn:false} : {d:hh(c.heure_debut), f:hh(c.heure_fin), sn:false};
+function addRow(ci){ const c=cren[ci]; ans[c.id].rows.push(newRow(c)); render(); }
 function delRow(ci,ri){ const a=ans[cren[ci].id]; a.rows.splice(ri,1); if(!a.rows.length) a.choice=''; render(); }
 function setRow(ci,ri,k,v){ ans[cren[ci].id].rows[ri][k]=v; }
 
@@ -201,16 +209,16 @@ function render(){
     let extra='';
     if(a.choice==='oui') extra=`<label class="sn-line"><input type="checkbox" ${a.sn?'checked':''} ${dis} onchange="setSn(${ci},this.checked)"> 👍 Seulement si nécessaire</label>`;
     if(a.choice==='partiel'){
-      extra=`<div class="rows"><div class="rows-t">Indiquez vos horaires (entre ${esc(fmtH(c.heure_debut))} et ${esc(fmtH(c.heure_fin))}) :</div>`+
-        a.rows.map((r,ri)=>`<div class="row">
-          <span>de</span><input type="time" step="900" min="${hh(c.heure_debut)}" max="${hh(c.heure_fin)}" value="${esc(r.d)}" ${dis} onchange="setRow(${ci},${ri},'d',this.value)">
-          <span>à</span><input type="time" step="900" min="${hh(c.heure_debut)}" max="${hh(c.heure_fin)}" value="${esc(r.f)}" ${dis} onchange="setRow(${ci},${ri},'f',this.value)">
+      extra=`<div class="rows"><div class="rows-t">Indiquez vos horaires (${multi(c)?'entre le '+esc(fmtDateLong(c.date))+' '+esc(fmtH(c.heure_debut))+' et le '+esc(fmtDateLong(c.date_fin))+' '+esc(fmtH(c.heure_fin)):'entre '+esc(fmtH(c.heure_debut))+' et '+esc(fmtH(c.heure_fin))}) :</div>`+
+        a.rows.map((r,ri)=>{ const T=multi(c)?'datetime-local':'time', MM=multi(c)?`min="${isoStart(c)}" max="${isoEnd(c)}"`:`min="${hh(c.heure_debut)}" max="${hh(c.heure_fin)}"`; return `<div class="row">
+          <span>de</span><input type="${T}" step="900" ${MM} value="${esc(r.d)}" ${dis} onchange="setRow(${ci},${ri},'d',this.value)">
+          <span>à</span><input type="${T}" step="900" ${MM} value="${esc(r.f)}" ${dis} onchange="setRow(${ci},${ri},'f',this.value)">
           <label class="sn-mini"><input type="checkbox" ${r.sn?'checked':''} ${dis} onchange="setRow(${ci},${ri},'sn',this.checked)">👍 si nécessaire</label>
-          ${closed?'':`<button type="button" class="x" title="Retirer" onclick="delRow(${ci},${ri})">✕</button>`}</div>`).join('')+
+          ${closed?'':`<button type="button" class="x" title="Retirer" onclick="delRow(${ci},${ri})">✕</button>`}</div>`; }).join('')+
         (closed?'':`<button type="button" class="add" onclick="addRow(${ci})">＋ Ajouter un autre horaire</button>`)+`</div>`;
     }
     return `<div class="card plage">
-      <div class="card-header">📅 ${esc(fmtDateLong(c.date))}${horaire(c)?` · 🕒 ${esc(horaire(c))}`:''}${c.libelle?` · ${esc(c.libelle)}`:''}</div>
+      <div class="card-header">📅 ${esc(plageTitre(c))}${c.libelle?` · ${esc(c.libelle)}`:''}</div>
       <div class="opts">${opt('non','✘','Non disponible')}${opt('oui','✔','Disponible sur toute la plage')}${hours?opt('partiel','🕒','Disponible sur certaines heures'):''}</div>${extra}</div>`; }).join('');
   document.getElementById('app-content').innerHTML = `
     <div class="hero">
@@ -238,13 +246,14 @@ function collect(){
     if(a.choice==='non') out.push({creneau_id:c.id,reponse:'non'});
     else if(a.choice==='oui') out.push({creneau_id:c.id,reponse:a.sn?'si_necessaire':'oui'});
     else{
-      const rows=a.rows.map(r=>({debut:r.d,fin:r.f,si_necessaire:!!r.sn}));
+      const full=t=>multi(c)?t:(t?c.date+'T'+t:'');
+      const rows=a.rows.map(r=>({debut:full(r.d),fin:full(r.f),si_necessaire:!!r.sn}));
       if(!rows.length) throw new Error('Ajoutez au moins un horaire pour '+fmtDateLong(c.date)+'.');
-      const lo=hh(c.heure_debut), hi=hh(c.heure_fin);
+      const lo=isoStart(c), hi=isoEnd(c), lab=plageTitre(c);
       rows.forEach(r=>{
-        if(!r.debut||!r.fin) throw new Error('Un horaire est incomplet ('+fmtDateLong(c.date)+').');
-        if(r.debut>=r.fin) throw new Error("Un horaire finit avant son début ("+fmtDateLong(c.date)+").");
-        if(r.debut<lo||r.fin>hi) throw new Error('Un horaire sort de la plage '+fmtH(lo)+'–'+fmtH(hi)+' ('+fmtDateLong(c.date)+').');
+        if(!r.debut||!r.fin) throw new Error('Un horaire est incomplet ('+lab+').');
+        if(r.debut>=r.fin) throw new Error("Un horaire finit avant son début ("+lab+").");
+        if(r.debut<lo||r.fin>hi) throw new Error('Un horaire sort de la plage ('+lab+').');
       });
       out.push({creneau_id:c.id,reponse:'partiel',dispos:rows});
     }
