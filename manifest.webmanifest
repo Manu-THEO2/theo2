@@ -1,0 +1,16 @@
+{
+  "name": "THEO2 — Gestion des sorties",
+  "short_name": "THEO2",
+  "description": "Outil de gestion des sorties et séjours de l'association THEO2",
+  "lang": "fr",
+  "start_url": "admin.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#E8630A",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
