@@ -58,6 +58,14 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .evt-cr .f{min-width:0}.evt-cr .f input{width:100%;min-width:0}
 .evt-inv{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 10px;font-size:13px;font-weight:700}
 .evt-inv label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.evt-cov{margin:8px 0;border:2px solid var(--gray-m);border-radius:10px;padding:6px 8px;background:#fff}
+.evt-cov-r{display:grid;grid-template-columns:96px 1fr 70px;gap:6px 8px;align-items:center;padding:3px 0;font-size:12px;font-weight:700}
+.evt-cov-h{white-space:nowrap}
+.evt-cov-bar{display:flex;height:12px;background:var(--gray-l,#eee);border-radius:6px;overflow:hidden}
+.evt-cov-bar i{display:block;height:100%}
+.evt-cov-bar i.ok{background:var(--green)}.evt-cov-bar i.ko{background:var(--orange)}.evt-cov-bar i.sn{background:#F5C242}
+.evt-cov-n.ok{color:var(--green-d)}.evt-cov-n.ko{color:var(--orange-d)}
+.evt-cov-w{grid-column:1/-1;color:var(--gray);font-weight:600;font-size:11px;margin-top:-2px}
 .evt-names{font-size:12px;font-weight:600;color:var(--gray);margin-top:5px;line-height:1.5}
 /* PHONE */
 .ti{margin-right:4px}.ti-m{display:none}
@@ -703,9 +711,9 @@ table.recap textarea{resize:none;min-height:30px;overflow:hidden;display:block}
             <div style="font-size:11px;color:var(--gray);font-weight:600;margin-top:2px">Le fichier est lisible par toute personne qui a son lien (il est joint aux messages envoyés aux bénévoles).</div></div>
         </div>
       </div>
-      <div class="fsec"><div class="fsec-t">Créneaux et nombre de bénévoles souhaité</div>
+      <div class="fsec"><div class="fsec-t">Plages horaires proposées et nombre de bénévoles souhaité</div>
         <div id="evt-cren"></div>
-        <button class="btn btn-sm" type="button" onclick="addEvtCren()">＋ Ajouter un créneau</button>
+        <button class="btn btn-sm" type="button" onclick="addEvtCren()">＋ Ajouter une plage</button>
       </div>
       <div class="fsec"><div class="fsec-t">Bénévoles à interroger</div>
         <div class="chips" style="margin-bottom:8px">
@@ -1095,7 +1103,7 @@ function exportBilan(){
 }
 
 // ── SAUVEGARDE ──
-const BACKUP_TABLES=['accompagnants','beneficiaires','institutions','institution_participants','associations','saisons','sorties','disponibilites','inscriptions','historique_sorties','sejours','sejour_demandes','evenements','evenement_creneaux','evenement_invites','evenement_reponses'];
+const BACKUP_TABLES=['accompagnants','beneficiaires','institutions','institution_participants','associations','saisons','sorties','disponibilites','inscriptions','historique_sorties','sejours','sejour_demandes','evenements','evenement_creneaux','evenement_invites','evenement_reponses','evenement_dispos'];
 async function buildBackup(){
   const out={_meta:{app:'THEO2',date:new Date().toISOString(),tables:{}}};
   for(const t of BACKUP_TABLES){
@@ -2251,7 +2259,7 @@ function sjBcc(){ const m=window._sjR.map(r=>r.mail).filter(Boolean), sj=sjCur()
   window.open('mailto:?bcc='+encodeURIComponent(m.join(','))+'&subject='+encodeURIComponent(sjSubj())+'&body='+encodeURIComponent(sjMsg(sj,{...window._sjR[0],prenom:'',id:window._sjR[0].id}))); }
 
 // ── ÉVÉNEMENTS EXTRA-SPORTIFS ──
-db.evenements=[]; db.evtCren=[]; db.evtInv=[]; db.evtRep=[];
+db.evenements=[]; db.evtCren=[]; db.evtInv=[]; db.evtRep=[]; db.evtDisp=[];
 let currentEvtId=null, evtEditId=null, evtMsgMode='demande', evtFileRemove=false;
 const EVT_BUCKET='evenements';
 const evtFileUrl=e=>e&&e.piece_jointe_path?sb.storage.from(EVT_BUCKET).getPublicUrl(e.piece_jointe_path).data.publicUrl:'';
@@ -2259,12 +2267,13 @@ const evtIsImg=e=>/\.(png|jpe?g|webp)$/i.test((e&&e.piece_jointe_path)||'');
 function evtFileCur(e){ const el=q('evt-file-cur'); if(!el) return; el.innerHTML=(e&&e.piece_jointe_path&&!evtFileRemove)?'📎 Actuellement : <a href="'+evtFileUrl(e)+'" target="_blank" rel="noopener">'+escH(e.piece_jointe_nom||'fichier')+'</a> <button class="btn btn-sm btn-danger" type="button" onclick="evtFileRemove=true;evtFileCur(null)">Retirer</button> <span style="color:var(--gray);font-weight:600">(choisir un autre fichier le remplace)</span>':(evtFileRemove?'<span style="color:var(--orange-d)">Le fichier actuel sera retiré à l\'enregistrement.</span>':''); }
 const EVT_STATUT={ouvert:'🟠 Ouvert aux réponses',confirme:'✅ Confirmé',annule:'⛔ Annulé'};
 async function loadEvenements(){
-  const [a,b,c,d]=await Promise.all([
+  const [a,b,c,d,f]=await Promise.all([
     sb.from('evenements').select('*'),
     sb.from('evenement_creneaux').select('*').order('date').order('heure_debut'),
     sb.from('evenement_invites').select('*'),
-    sb.from('evenement_reponses').select('*')]);
-  db.evenements=a.data||[]; db.evtCren=b.data||[]; db.evtInv=c.data||[]; db.evtRep=d.data||[];
+    sb.from('evenement_reponses').select('*'),
+    sb.from('evenement_dispos').select('*').order('heure_debut')]);
+  db.evenements=a.data||[]; db.evtCren=b.data||[]; db.evtInv=c.data||[]; db.evtRep=d.data||[]; db.evtDisp=f.data||[];
 }
 const fmtH=h=>h?String(h).slice(0,5).replace(':','h'):'';
 const evtCur=()=>db.evenements.find(x=>x.id===currentEvtId);
@@ -2274,9 +2283,45 @@ const accName=a=>((a.prenom||'')+' '+(a.nom||'')).trim();
 const evtRep=(cid,aid)=>{ const r=db.evtRep.find(x=>x.creneau_id===cid&&x.accompagnant_id===aid); return r?r.reponse:''; };
 function crLabel(c){ const h=c.heure_debut?(fmtH(c.heure_debut)+(c.heure_fin?'–'+fmtH(c.heure_fin):'')):''; return fmtDateLong(c.date)+(h?', '+h:'')+(c.libelle?' ('+c.libelle+')':''); }
 function evtGroups(c,inv){
-  const g={oui:[],si_necessaire:[],non:[],sans:[]};
+  const g={oui:[],si_necessaire:[],partiel:[],non:[],sans:[]};
   inv.forEach(a=>{ const r=evtRep(c.id,a.id); (g[r]||g.sans).push(a); });
   return g;
+}
+const tmin=t=>{ const m=/^(\d{1,2}):(\d{2})/.exec(t||''); return m?(+m[1])*60+(+m[2]):null; };
+const minH=n=>String(Math.floor(n/60)).padStart(2,'0')+'h'+String(n%60).padStart(2,'0');
+const evtHasHours=c=>tmin(c.heure_debut)!==null&&tmin(c.heure_fin)!==null&&tmin(c.heure_fin)>tmin(c.heure_debut);
+// intervalles de disponibilité d'un bénévole sur une plage (limités à la plage)
+function evtIntervals(c,aid){
+  const r=evtRep(c.id,aid), a0=tmin(c.heure_debut), b0=tmin(c.heure_fin);
+  if(r==='oui') return [{a:a0,b:b0,soft:false}];
+  if(r==='si_necessaire') return [{a:a0,b:b0,soft:true}];
+  if(r==='partiel') return db.evtDisp.filter(d=>d.creneau_id===c.id&&d.accompagnant_id===aid)
+    .map(d=>({a:Math.max(a0,tmin(d.heure_debut)),b:Math.min(b0,tmin(d.heure_fin)),soft:!!d.si_necessaire})).filter(x=>x.b>x.a);
+  return [];
+}
+// couverture par tranche : [{a,b,hard:[acc],soft:[acc]}] (null si la plage n'a pas d'horaires)
+function evtCoverage(c,inv){
+  if(!evtHasHours(c)) return null;
+  const a0=tmin(c.heure_debut), b0=tmin(c.heure_fin);
+  const iv=inv.map(a=>({a,iv:evtIntervals(c,a.id)}));
+  const pts=new Set([a0,b0]); iv.forEach(x=>x.iv.forEach(i=>{pts.add(i.a);pts.add(i.b);}));
+  const P=[...pts].sort((x,y)=>x-y), segs=[];
+  for(let k=0;k<P.length-1;k++){
+    const a=P[k], b=P[k+1], hard=[], soft=[];
+    iv.forEach(x=>{ const m=x.iv.filter(i=>i.a<=a&&i.b>=b); if(!m.length) return; (m.some(i=>!i.soft)?hard:soft).push(x.a); });
+    const key=hard.map(h=>h.id).join()+'|'+soft.map(h=>h.id).join(), last=segs[segs.length-1];
+    if(last&&last.key===key&&last.b===a) last.b=b; else segs.push({a,b,hard,soft,key});
+  }
+  return segs;
+}
+// bilan d'une plage : minimum de bénévoles « sûrs » sur la plage
+function evtMinCover(c,inv){
+  const cov=evtCoverage(c,inv);
+  if(cov) return cov.length?Math.min(...cov.map(s=>s.hard.length)):0;
+  return evtGroups(c,inv).oui.length;
+}
+function evtPartielTxt(c,a){
+  return db.evtDisp.filter(d=>d.creneau_id===c.id&&d.accompagnant_id===a.id).map(d=>fmtH(d.heure_debut)+'–'+fmtH(d.heure_fin)+(d.si_necessaire?' 👍':'')).join(', ');
 }
 function evtLink(accId,evtId){
   const base=location.href.split('#')[0].split('?')[0].replace(/admin\.html$/,'evenement.html');
@@ -2291,8 +2336,8 @@ function renderEvenements(){
   list.sort((a,b)=>{ const pa=a.last<today, pb=b.last<today; if(pa!==pb) return pa?1:-1; return pa? b.first.localeCompare(a.first) : a.first.localeCompare(b.first); });
   g.innerHTML=list.map(({e,cr,last})=>{
     const inv=evtInvitees(e.id), past=last<today;
-    const lines=cr.map(c=>{ const gr=evtGroups(c,inv), n=gr.oui.length, want=c.nb_souhaite, ok=n>=want;
-      return `<div style="font-size:12px;font-weight:700;margin-top:4px">${escH(crLabel(c))} — <span style="color:${ok?'var(--green-d)':'var(--orange-d)'}">${n}/${want} ✔</span>${gr.si_necessaire.length?` <span style="color:var(--amber-d)">(+${gr.si_necessaire.length} 👍)</span>`:''}</div>`; }).join('');
+    const lines=cr.map(c=>{ const gr=evtGroups(c,inv), n=evtMinCover(c,inv), want=c.nb_souhaite, ok=n>=want, nb=gr.oui.length+gr.si_necessaire.length+gr.partiel.length;
+      return `<div style="font-size:12px;font-weight:700;margin-top:4px">${escH(crLabel(c))} — <span style="color:${ok?'var(--green-d)':'var(--orange-d)'}">${n}/${want} ✔</span> <span style="color:var(--gray)">(${nb} dispo${nb>1?'s':''})</span></div>`; }).join('');
     return `<div class="sortie-card ${e.statut==='confirme'?'validee':e.statut==='ouvert'?'validable':'proposee'}" style="${e.statut==='annule'||past?'opacity:.65':''}" onclick="openEvt('${e.id}')">
       <div class="sortie-date">🎪 ${escH(e.titre)}</div>
       <div class="sortie-meta"><span class="badge badge-orange">${EVT_STATUT[e.statut]||e.statut}</span>${past?'<span class="badge badge-gray">Passé</span>':''}${respName(e)?`<span class="badge badge-gray">👤 ${escH(respName(e))}</span>`:''}${e.piece_jointe_path?'<span class="badge badge-gray">📎 pièce jointe</span>':''}</div>
@@ -2310,7 +2355,7 @@ function addEvtCren(c){
     <div class="f"><label>Fin</label><input type="time" class="ch2"></div>
     <div class="f w"><label>Libellé (facultatif)</label><input type="text" class="cl" placeholder="Ex : montage, tenue du stand"></div>
     <div class="f"><label>Bénévoles</label><input type="number" class="cn" min="0" value="1"></div>
-    <button class="btn btn-sm btn-danger" type="button" title="Retirer ce créneau" onclick="this.closest('.evt-cr').remove()">✕</button>`;
+    <button class="btn btn-sm btn-danger" type="button" title="Retirer cette plage" onclick="this.closest('.evt-cr').remove()">✕</button>`;
   if(c){ d.querySelector('.cd').value=c.date||''; d.querySelector('.ch1').value=(c.heure_debut||'').slice(0,5); d.querySelector('.ch2').value=(c.heure_fin||'').slice(0,5); d.querySelector('.cl').value=c.libelle||''; d.querySelector('.cn').value=c.nb_souhaite==null?1:c.nb_souhaite; }
   q('evt-cren').appendChild(d);
 }
@@ -2338,8 +2383,8 @@ async function saveEvt(){
   const rows=[...document.querySelectorAll('#evt-cren .evt-cr')].map(r=>({id:r.dataset.id||null, date:r.querySelector('.cd').value,
     heure_debut:r.querySelector('.ch1').value||null, heure_fin:r.querySelector('.ch2').value||null, libelle:r.querySelector('.cl').value.trim()||null,
     nb_souhaite:Math.max(0,parseInt(r.querySelector('.cn').value)||0)}));
-  if(!rows.length||rows.some(r=>!r.date)){ toast('Ajoute au moins un créneau, avec une date'); return; }
-  if(rows.some(r=>r.heure_debut&&r.heure_fin&&r.heure_fin<=r.heure_debut)){ toast("Un créneau finit avant son début"); return; }
+  if(!rows.length||rows.some(r=>!r.date)){ toast('Ajoute au moins une plage, avec une date'); return; }
+  if(rows.some(r=>r.heure_debut&&r.heure_fin&&r.heure_fin<=r.heure_debut)){ toast("Une plage finit avant son début"); return; }
   const file=q('evt-file').files[0];
   if(file){ if(file.size>10*1024*1024){ toast('Fichier trop lourd (10 Mo maximum)'); return; } if(!/^(image\/(png|jpeg|webp)|application\/pdf)$/.test(file.type)){ toast('Format accepté : image (PNG, JPG, WebP) ou PDF'); return; } }
   const wanted=[...document.querySelectorAll('#evt-inv input:checked')].map(cb=>cb.value);
@@ -2413,7 +2458,7 @@ function evtMsg(e,a,canal){
   const dl=e.date_limite?'Réponse souhaitée avant le '+fmtDate(e.date_limite)+'.':'';
   const contact=respContact(e)||'[votre contact]';
   const intro=relance?"Petit rappel : nous attendons votre réponse pour l'événement suivant.":"THEO2 recherche des bénévoles pour un événement en dehors de nos sorties.";
-  let m=`Bonjour ${a.prenom||''} 👋\n\n${intro}\n\n🎪 *${e.titre}*${e.partenaire?'\nOrganisé par : '+e.partenaire:''}${e.lieu?'\n📍 '+e.lieu:''}\n\nCréneaux :\n${lines}${e.description?'\n\nℹ️ '+e.description:''}${e.piece_jointe_path?'\n\n📎 '+(/\.pdf$/i.test(e.piece_jointe_path)?'Document':'Affiche')+' : '+evtFileUrl(e):''}\n\nPour répondre (✔ oui / ✘ non / 👍 oui si nécessaire), un clic suffit :\n👉 ${evtLink(a.id,e.id)}${dl?'\n'+dl:''}\n\nMerci 🧡\n${contact}`;
+  let m=`Bonjour ${a.prenom||''} 👋\n\n${intro}\n\n🎪 *${e.titre}*${e.partenaire?'\nOrganisé par : '+e.partenaire:''}${e.lieu?'\n📍 '+e.lieu:''}\n\nPlages horaires :\n${lines}${e.description?'\n\nℹ️ '+e.description:''}${e.piece_jointe_path?'\n\n📎 '+(/\.pdf$/i.test(e.piece_jointe_path)?'Document':'Affiche')+' : '+evtFileUrl(e):''}\n\nPour répondre (disponible sur toute la plage, ou seulement sur certaines heures de la plage), un clic suffit :\n👉 ${evtLink(a.id,e.id)}${dl?'\n'+dl:''}\n\nMerci 🧡\n${contact}`;
   return canal==='mail'?m.replace(/\*/g,''):m;
 }
 const evtSubj=e=>'THEO2 — Bénévoles recherchés : '+e.titre;
@@ -2422,10 +2467,15 @@ function renderEvtDetail(){
   q('evt-title').textContent='🎪 '+e.titre;
   const inv=evtInvitees(e.id), crs=evtCren(e.id);
   const nom=l=>l.length?l.map(a=>escH(accName(a))).join(', '):'—';
-  const blocs=crs.map(c=>{ const g=evtGroups(c,inv), n=g.oui.length, want=c.nb_souhaite, miss=Math.max(0,want-n);
+  const blocs=crs.map(c=>{ const g=evtGroups(c,inv), want=c.nb_souhaite, cov=evtCoverage(c,inv), n=evtMinCover(c,inv), miss=Math.max(0,want-n);
+    const maxv=Math.max(want,1,...(cov||[]).map(s=>s.hard.length+s.soft.length));
+    const covHtml=cov?`<div class="evt-cov">${cov.map(sg=>{ const h=sg.hard.length, so=sg.soft.length, ok=h>=want, tip=[...sg.hard.map(accName),...sg.soft.map(x=>accName(x)+' (si nécessaire)')].join(', ');
+      return `<div class="evt-cov-r" title="${escH(tip)}"><span class="evt-cov-h">${minH(sg.a)}–${minH(sg.b)}</span><span class="evt-cov-bar"><i class="${ok?'ok':'ko'}" style="width:${h/maxv*100}%"></i><i class="sn" style="width:${so/maxv*100}%"></i></span><span class="evt-cov-n ${ok?'ok':'ko'}">${h}/${want}${so?` <small>(+${so} 👍)</small>`:''}</span><span class="evt-cov-w">${tip?escH(tip):'personne'}</span></div>`; }).join('')}</div>`:'';
+    const part=g.partiel.length?g.partiel.map(a=>escH(accName(a))+' <small>('+escH(evtPartielTxt(c,a))+')</small>').join(', '):'—';
     return `<div class="fsec"><div class="fsec-t">${escH(crLabel(c))}</div>
-      <div class="chips"><span class="chip ${miss?'warn':''}"><strong>${n}</strong> / ${want} souhaité(s)${miss?' — il en manque '+miss:' — complet'}</span><span class="chip">👍 ${g.si_necessaire.length} si nécessaire</span><span class="chip">✘ ${g.non.length} non</span><span class="chip">⏳ ${g.sans.length} sans réponse</span></div>
-      <div class="evt-names"><b>✔ Oui :</b> ${nom(g.oui)}<br><b>👍 Si nécessaire :</b> ${nom(g.si_necessaire)}<br><b>✘ Non :</b> ${nom(g.non)}<br><b>⏳ Sans réponse :</b> ${nom(g.sans)}</div></div>`; }).join('');
+      <div class="chips"><span class="chip ${miss?'warn':''}"><strong>${n}</strong> / ${want} souhaité(s) sur toute la plage${miss?' — il en manque '+miss:' — complet'}</span><span class="chip">🕒 ${g.partiel.length} partiel</span><span class="chip">👍 ${g.si_necessaire.length} si nécessaire</span><span class="chip">✘ ${g.non.length} non</span><span class="chip">⏳ ${g.sans.length} sans réponse</span></div>
+      ${covHtml}
+      <div class="evt-names"><b>✔ Toute la plage :</b> ${nom(g.oui)}<br><b>🕒 Certaines heures :</b> ${part}<br><b>👍 Toute la plage si nécessaire :</b> ${nom(g.si_necessaire)}<br><b>✘ Non :</b> ${nom(g.non)}<br><b>⏳ Sans réponse :</b> ${nom(g.sans)}</div></div>`; }).join('');
   const recips=evtMsgMode==='relance'?inv.filter(a=>crs.some(c=>!evtRep(c.id,a.id))):inv;
   window._evR=recips;
   const rows=recips.map((a,i)=>{ const wa=waNumber(a.tel), ml=a.mail;

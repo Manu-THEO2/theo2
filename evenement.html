@@ -97,6 +97,21 @@ body{font-family:'Nunito',system-ui,sans-serif;background:var(--bg);color:var(--
 .spinner{width:28px;height:28px;border:3px solid var(--orange-l);border-top-color:var(--orange);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 16px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .error-state{text-align:center;padding:60px 20px;color:var(--red);font-size:14px;font-weight:700}
+
+.intro-plages{font-size:13px;font-weight:700;color:var(--gray);margin:4px 2px 12px;line-height:1.5}
+.plage .opts{display:flex;flex-direction:column;gap:8px;padding:14px 16px}
+.plage .opt{display:block;border:2px solid var(--gray-m);border-radius:12px;padding:12px 14px;font-weight:800;font-size:15px;cursor:pointer;background:#fff}
+.plage .opt input{position:absolute;opacity:0;pointer-events:none}
+.plage .opt.on.oui{border-color:var(--green);background:#F0F8E2}
+.plage .opt.on.partiel{border-color:#F5C242;background:#FFF8E1}
+.plage .opt.on.non{border-color:#D93025;background:#FDECEA}
+.plage .sn-line{display:block;padding:0 16px 14px;font-weight:700;font-size:14px}
+.plage .rows{padding:0 16px 16px}.plage .rows-t{font-size:13px;font-weight:700;color:var(--gray);margin-bottom:8px}
+.plage .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:10px;padding:10px;border:2px solid var(--gray-m);border-radius:10px;font-weight:700}
+.plage .row input[type=time]{font-family:inherit;font-size:16px;font-weight:700;padding:8px;border:2px solid var(--gray-m);border-radius:8px}
+.plage .sn-mini{font-size:13px;font-weight:700;display:flex;align-items:center;gap:4px}
+.plage .x{margin-left:auto;border:2px solid var(--gray-m);background:#fff;border-radius:50%;width:32px;height:32px;font-weight:900;cursor:pointer}
+.plage .add{border:2px dashed var(--orange);background:#fff;color:var(--orange-d);border-radius:10px;padding:10px 14px;font-weight:800;font-family:inherit;font-size:14px;cursor:pointer;width:100%}
 </style>
 </head>
 <body>
@@ -140,10 +155,35 @@ async function init(){
   const { data, error } = await sb.rpc('evt_get', { p_acc: accId, p_evt: evtId });
   if(error || !data){ showError("Cette demande est introuvable ou ne vous est pas destinée.<br>Contactez l'administrateur THEO2."); return; }
   acc=data.accompagnant; evt=data.evenement; cren=data.creneaux||[];
-  (data.reponses||[]).forEach(r=>{ reps[r.creneau_id]=r.reponse; });
+  (data.reponses||[]).forEach(r=>{ reps[r.creneau_id]=r; });
+  buildAns();
   document.getElementById('header-right').textContent = acc.prenom+' '+acc.nom;
   render();
 }
+
+const hh = t => String(t||'').slice(0,5);
+const hasHours = c => /^\d{1,2}:\d{2}/.test(c.heure_debut||'') && /^\d{1,2}:\d{2}/.test(c.heure_fin||'') && hh(c.heure_fin) > hh(c.heure_debut);
+let ans = {};
+function buildAns(){
+  ans = {};
+  cren.forEach(c=>{
+    const r = reps[c.id];
+    if(!r){ ans[c.id] = {choice:'', sn:false, rows:[]}; return; }
+    if(r.reponse==='non') ans[c.id]={choice:'non',sn:false,rows:[]};
+    else if(r.reponse==='oui') ans[c.id]={choice:'oui',sn:false,rows:[]};
+    else if(r.reponse==='si_necessaire') ans[c.id]={choice:'oui',sn:true,rows:[]};
+    else ans[c.id]={choice:'partiel',sn:false,rows:(r.dispos||[]).map(d=>({d:d.debut,f:d.fin,sn:!!d.si_necessaire}))};
+  });
+}
+function setChoice(ci,v){
+  const c=cren[ci], a=ans[c.id]; a.choice=v;
+  if(v==='partiel' && !a.rows.length) a.rows.push({d:hh(c.heure_debut), f:hh(c.heure_fin), sn:false});
+  render();
+}
+function setSn(ci,v){ ans[cren[ci].id].sn=v; }
+function addRow(ci){ const c=cren[ci]; ans[c.id].rows.push({d:hh(c.heure_debut), f:hh(c.heure_fin), sn:false}); render(); }
+function delRow(ci,ri){ const a=ans[cren[ci].id]; a.rows.splice(ri,1); if(!a.rows.length) a.choice=''; render(); }
+function setRow(ci,ri,k,v){ ans[cren[ci].id].rows[ri][k]=v; }
 
 function render(){
   const closed=!!evt.clos;
@@ -151,14 +191,27 @@ function render(){
       ? (evt.statut==='annule' ? "Cet événement est annulé." : evt.statut==='confirme' ? "Les réponses sont closes : l'événement est confirmé." : "Date limite dépassée — vous ne pouvez plus modifier vos réponses.")
       : `Répondez avant le <strong>${esc(fmtDateLong(evt.date_limite))}</strong>`}</div>`
     : (closed ? `<div class="deadline expired">⛔ ${evt.statut==='annule'?"Cet événement est annulé.":"Les réponses sont closes."}</div>` : '');
-  const nbRep = cren.filter(c=>reps[c.id]).length;
-  const recap = nbRep ? `<div class="recap">✅ Vous avez répondu à <strong>${nbRep}</strong> créneau(x) sur ${cren.length}${nbRep<cren.length?' — pensez à compléter les autres !':'.'}</div>` : '';
+  const nbRep = cren.filter(c=>ans[c.id].choice).length;
+  const recap = nbRep ? `<div class="recap">✅ Vous avez répondu pour <strong>${nbRep}</strong> plage(s) sur ${cren.length}${nbRep<cren.length?' — pensez à compléter les autres !':'.'}</div>` : '';
   const pj = evt.piece_jointe_path ? (()=>{ const u=fileUrl(evt.piece_jointe_path), img=/\.(png|jpe?g|webp)$/i.test(evt.piece_jointe_path);
-      return `<div style="margin-top:14px">${img?`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Affiche" style="max-width:100%;max-height:420px;border-radius:12px;border:2px solid var(--gray-m)"></a><br>`:''}<a href="${u}" target="_blank" rel="noopener" style="font-weight:800;color:var(--orange-d)">📎 ${esc(evt.piece_jointe_nom||'Ouvrir la pièce jointe')}</a></div>`; })() : '';
-  const rows = cren.map(c=>{ const rep=reps[c.id]||'';
-    const radio=(v,cls,t,ic)=>`<td><div class="choix-group"><input class="choix-input ${cls}" type="radio" name="c_${c.id}" id="${cls}_${c.id}" value="${v}" ${rep===v?'checked':''} ${closed?'disabled':''}><label class="choix-label" for="${cls}_${c.id}" title="${t}">${ic}</label></div></td>`;
-    return `<tr><td><div>${esc(fmtDateLong(c.date))}</div>${horaire(c)?`<div class="dispo-date-label">🕒 ${esc(horaire(c))}</div>`:''}${c.libelle?`<div class="dispo-date-label">${esc(c.libelle)}</div>`:''}</td>
-      ${radio('oui','oui','Disponible','✔')}${radio('non','non','Non disponible','✘')}${radio('si_necessaire','sn','Si nécessaire','👍')}</tr>`; }).join('');
+      return `<div style="margin-top:14px">${img?`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Affiche" style="max-width:100%;max-height:420px;border-radius:12px;border:2px solid var(--gray-m)"></a><br>`:''}<a href="${u}" target="_blank" rel="noopener" style="font-weight:800;color:var(--orange-d)">📎 ${esc(evt.piece_jointe_name||evt.piece_jointe_nom||'Ouvrir la pièce jointe')}</a></div>`; })() : '';
+  const plages = cren.map((c,ci)=>{
+    const a=ans[c.id], hours=hasHours(c), dis=closed?'disabled':'';
+    const opt=(v,ic,t)=>`<label class="opt ${a.choice===v?'on '+v:''}"><input type="radio" name="ch_${ci}" ${a.choice===v?'checked':''} ${dis} onchange="setChoice(${ci},'${v}')"><span>${ic} ${t}</span></label>`;
+    let extra='';
+    if(a.choice==='oui') extra=`<label class="sn-line"><input type="checkbox" ${a.sn?'checked':''} ${dis} onchange="setSn(${ci},this.checked)"> 👍 Seulement si nécessaire</label>`;
+    if(a.choice==='partiel'){
+      extra=`<div class="rows"><div class="rows-t">Indiquez vos horaires (entre ${esc(fmtH(c.heure_debut))} et ${esc(fmtH(c.heure_fin))}) :</div>`+
+        a.rows.map((r,ri)=>`<div class="row">
+          <span>de</span><input type="time" step="900" min="${hh(c.heure_debut)}" max="${hh(c.heure_fin)}" value="${esc(r.d)}" ${dis} onchange="setRow(${ci},${ri},'d',this.value)">
+          <span>à</span><input type="time" step="900" min="${hh(c.heure_debut)}" max="${hh(c.heure_fin)}" value="${esc(r.f)}" ${dis} onchange="setRow(${ci},${ri},'f',this.value)">
+          <label class="sn-mini"><input type="checkbox" ${r.sn?'checked':''} ${dis} onchange="setRow(${ci},${ri},'sn',this.checked)">👍 si nécessaire</label>
+          ${closed?'':`<button type="button" class="x" title="Retirer" onclick="delRow(${ci},${ri})">✕</button>`}</div>`).join('')+
+        (closed?'':`<button type="button" class="add" onclick="addRow(${ci})">＋ Ajouter un autre horaire</button>`)+`</div>`;
+    }
+    return `<div class="card plage">
+      <div class="card-header">📅 ${esc(fmtDateLong(c.date))}${horaire(c)?` · 🕒 ${esc(horaire(c))}`:''}${c.libelle?` · ${esc(c.libelle)}`:''}</div>
+      <div class="opts">${opt('non','✘','Non disponible')}${opt('oui','✔','Disponible sur toute la plage')}${hours?opt('partiel','🕒','Disponible sur certaines heures'):''}</div>${extra}</div>`; }).join('');
   document.getElementById('app-content').innerHTML = `
     <div class="hero">
       <div class="hero-name">Bonjour ${esc(acc.prenom)} ! 👋</div>
@@ -173,33 +226,44 @@ function render(){
         ${pj}
       </div>
     </div>
-    <div class="card">
-      <div class="card-header">📅 Pouvez-vous nous aider sur ces créneaux ?</div>
-      <table class="dispo-table">
-        <thead><tr><th>Créneau</th><th style="color:var(--green-d)">✔ Oui</th><th style="color:var(--red)">✘ Non</th><th style="color:var(--amber-d)">👍 Si nécessaire</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      <div class="legende">
-        <div class="leg-item"><div class="leg-dot oui">✔</div> Disponible</div>
-        <div class="leg-item"><div class="leg-dot non">✘</div> Non disponible</div>
-        <div class="leg-item"><div class="leg-dot sn">👍</div> Si nécessaire</div>
-      </div>
-    </div>
+    <div class="intro-plages">Voici les plages horaires où nous avons besoin de monde. Pour chacune, indiquez si vous êtes disponible toute la plage, ou seulement à certaines heures.</div>
+    ${plages}
     ${!closed?`<button class="btn-submit" id="submit-btn" onclick="submit()">✅ Envoyer mes réponses</button>`:''}`;
+}
+
+function collect(){
+  const out=[];
+  for(const c of cren){
+    const a=ans[c.id]; if(!a.choice) continue;
+    if(a.choice==='non') out.push({creneau_id:c.id,reponse:'non'});
+    else if(a.choice==='oui') out.push({creneau_id:c.id,reponse:a.sn?'si_necessaire':'oui'});
+    else{
+      const rows=a.rows.map(r=>({debut:r.d,fin:r.f,si_necessaire:!!r.sn}));
+      if(!rows.length) throw new Error('Ajoutez au moins un horaire pour '+fmtDateLong(c.date)+'.');
+      const lo=hh(c.heure_debut), hi=hh(c.heure_fin);
+      rows.forEach(r=>{
+        if(!r.debut||!r.fin) throw new Error('Un horaire est incomplet ('+fmtDateLong(c.date)+').');
+        if(r.debut>=r.fin) throw new Error("Un horaire finit avant son début ("+fmtDateLong(c.date)+").");
+        if(r.debut<lo||r.fin>hi) throw new Error('Un horaire sort de la plage '+fmtH(lo)+'–'+fmtH(hi)+' ('+fmtDateLong(c.date)+').');
+      });
+      out.push({creneau_id:c.id,reponse:'partiel',dispos:rows});
+    }
+  }
+  return out;
 }
 
 async function submit(){
   const btn=document.getElementById('submit-btn');
-  const answers=[];
-  for(const c of cren){ const ck=document.querySelector(`input[name="c_${c.id}"]:checked`); if(ck) answers.push({creneau_id:c.id, reponse:ck.value}); }
-  if(!answers.length){ alert("Merci de répondre à au moins un créneau avant d'envoyer."); return; }
+  let answers;
+  try{ answers=collect(); }catch(e){ alert(e.message); return; }
+  if(!answers.length){ alert("Merci de répondre pour au moins une plage avant d'envoyer."); return; }
   btn.disabled=true; btn.innerHTML='<div class="spinner" style="width:20px;height:20px;border-width:2px;margin:0"></div> Envoi en cours…';
   const p=new URLSearchParams(location.search);
   const { error } = await sb.rpc('evt_set', { p_acc:p.get('id'), p_evt:p.get('e'), p_reponses:answers });
   if(error){
     btn.disabled=false; btn.innerHTML='✅ Envoyer mes réponses';
     const m=(error.message||'').toLowerCase();
-    alert(m.includes('clos')||m.includes('limite') ? "Cette demande est maintenant close : vos réponses ne peuvent plus être modifiées. Contactez l'équipe THEO2." : "Erreur lors de l'envoi. Veuillez réessayer.");
+    alert(m.includes('clos')||m.includes('limite') ? "Cette demande est maintenant close : vos réponses ne peuvent plus être modifiées. Contactez l'équipe THEO2." : m.includes('hors plage') ? "Un horaire sort de la plage proposée. Vérifiez vos horaires." : "Erreur lors de l'envoi. Veuillez réessayer.");
     return;
   }
   const n=v=>answers.filter(a=>a.reponse===v).length;
@@ -208,9 +272,9 @@ async function submit(){
       <div class="success-icon">🎉</div>
       <div class="success-title">Merci ${esc(acc.prenom)} !</div>
       <div class="success-sub">Vos réponses ont bien été enregistrées.<br><br>
-        <strong style="color:var(--green-d)">✔ Disponible : ${n('oui')} créneau(x)</strong><br>
-        <strong style="color:var(--amber-d)">👍 Si nécessaire : ${n('si_necessaire')} créneau(x)</strong><br>
-        <strong style="color:var(--red)">✘ Non disponible : ${n('non')} créneau(x)</strong><br><br>
+        <strong style="color:var(--green-d)">✔ Toute la plage : ${n('oui')+n('si_necessaire')} plage(s)</strong><br>
+        <strong style="color:var(--amber-d)">🕒 Certaines heures : ${n('partiel')} plage(s)</strong><br>
+        <strong style="color:var(--red)">✘ Non disponible : ${n('non')} plage(s)</strong><br><br>
         L'équipe THEO2 vous recontactera pour confirmer. Merci pour votre engagement ! 🧡<br><br>
         <button class="btn-submit" style="max-width:320px" onclick="location.reload()">Modifier mes réponses</button></div>
     </div>`;
